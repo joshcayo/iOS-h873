@@ -52,7 +52,7 @@ step_push_repo() {
   read -r -p "Branch name to push [main]: " branch_name
   branch_name="${branch_name:-main}"
 
-  git push -u origin "$branch_name"
+  git push -u origin "$branch_name" --force
   echo "[OK] Pushed to ${remote_url} (${branch_name})."
 }
 
