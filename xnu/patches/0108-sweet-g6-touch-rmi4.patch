@@ -1,0 +1,303 @@
+diff --git a/drivers/touch/AppleTouch.c b/drivers/touch/AppleTouch.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/touch/AppleTouch.c
++++ b/drivers/touch/AppleTouch.c
+@@ -42,6 +42,18 @@
+ #define SWEET_TOUCH_I2C_ADDR    0x48  /* Goodix GT911 */
+ #define SWEET_TOUCH_IRQ_GPIO    121
+ #define SWEET_TOUCH_RESET_GPIO  122
++#elif defined(SWEET_G6)
++/* LG G6 H873: Synaptics RMI4 (S3528/S3728) on I2C */
++#define SWEET_TOUCH_I2C_BUS     4     /* I2C bus 4 (from g6.dts) */
++#define SWEET_TOUCH_I2C_ADDR    0x20  /* RMI4 default address */
++#define SWEET_TOUCH_IRQ_GPIO    123   /* GPIO 123: touch interrupt */
++#define SWEET_TOUCH_RESET_GPIO  124   /* GPIO 124: touch reset */
++#define SWEET_TOUCH_FW_NAME     "synaptics_rmi4_fw.bin"
++/* RMI4 page addresses */
++#define RMI4_PAGE_SELECT        0xFF
++#define RMI4_F01_QUERY_BASE     0x00
++#define RMI4_F01_CTRL_BASE      0x10
++#define RMI4_F01_DATA_BASE      0x20
++#define RMI4_F01_CMD_BASE       0x30
++#define RMI4_F11_QUERY_BASE     0x00
++#define RMI4_F11_CTRL_BASE      0x10
++#define RMI4_F11_DATA_BASE      0x20
++#define RMI4_F11_CMD_BASE       0x30
+ #else
+ #define SWEET_TOUCH_I2C_ADDR    0
+ #define SWEET_TOUCH_IRQ_GPIO    0
+@@ -156,6 +168,22 @@ static bool
+ touch_probe(IOService *provider)
+ {
+ 	DTEntry entry;
++#ifdef SWEET_G6
++	/* G6: Synaptics RMI4 on i2c@78b8000 */
++	if (DTLookupEntry(gDeviceTree, "/arm-io/i2c@78b8000/touch@20", &entry) != kSuccess &&
++	    DTLookupEntry(gDeviceTree, "/arm-io/i2c@78b8000/synaptics@20", &entry) != kSuccess &&
++	    DTLookupEntry(gDeviceTree, "/touch", &entry) != kSuccess) {
++		return false;
++	}
++#else
+ 	if (DTLookupEntry(gDeviceTree, "/arm-io/i2c@78b8000/touch@48", &entry) != kSuccess &&
+ 	    DTLookupEntry(gDeviceTree, "/touch", &entry) != kSuccess) {
+ 		return false;
+ 	}
++#endif
+
+ 	const char *compatible;
+ 	if (SecureDTGetProperty(entry, "compatible", (void const **)&compatible, &size) != kSuccess) {
+@@ -189,6 +217,18 @@ static bool
+ touch_probe(IOService *provider)
+ 		return false;
+ 	}
++
++#ifdef SWEET_G6
++	if (strcmp(compatible, "synaptics,rmi4") == 0 ||
++	    strcmp(compatible, "synaptics,s3528") == 0 ||
++	    strcmp(compatible, "synaptics,s3728") == 0) {
++		gTouchType = TOUCH_TYPE_RMI4;
++		return true;
++	}
++#endif
+ 	return true;
+ }
+
+@@ -234,6 +274,18 @@ static IOReturn
+ touch_start(IOService *provider)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gTouchType == TOUCH_TYPE_RMI4) {
++		/* Initialize I2C bus */
++		gTouchI2CBus = SWEET_TOUCH_I2C_BUS;
++		gTouchI2CAddr = SWEET_TOUCH_I2C_ADDR;
++
++		/* Reset sequence */
++		gpio_set(SWEET_TOUCH_RESET_GPIO, 0);
++		udelay(10000);
++		gpio_set(SWEET_TOUCH_RESET_GPIO, 1);
++		udelay(50000);
++
++		/* Detect RMI4 device */
++		if (!rmi4_detect()) {
++			kprintf("SWEET G6: RMI4 detection failed\n");
++			return kIOReturnError;
++		}
++
++		/* Load firmware if needed */
++		rmi4_load_firmware();
++
++		/* Enable interrupt */
++		gpio_configure_irq(SWEET_TOUCH_IRQ_GPIO, GPIO_IRQ_EDGE_FALLING, touch_irq_handler, NULL);
++
++		kprintf("SWEET G6: Synaptics RMI4 touch initialized\n");
++		return kIOReturnSuccess;
++	}
++#endif
+ }
+
+@@ -312,6 +364,125 @@ static void
+ touch_irq_handler(void *arg)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gTouchType == TOUCH_TYPE_RMI4) {
++		rmi4_read_touch_data();
++		return;
++	}
++#endif
+ }
++
++#ifdef SWEET_G6
++/* RMI4 register access */
++static bool
++rmi4_read_reg(uint16_t reg, uint8_t *val)
++{
++	return i2c_read(gTouchI2CBus, gTouchI2CAddr, reg, val, 1);
++}
++
++static bool
++rmi4_write_reg(uint16_t reg, uint8_t val)
++{
++	return i2c_write(gTouchI2CBus, gTouchI2CAddr, reg, &val, 1);
++}
++
++static bool
++rmi4_read_block(uint16_t reg, uint8_t *buf, uint32_t len)
++{
++	return i2c_read(gTouchI2CBus, gTouchI2CAddr, reg, buf, len);
++}
++
++static bool
++rmi4_write_block(uint16_t reg, const uint8_t *buf, uint32_t len)
++{
++	return i2c_write(gTouchI2CBus, gTouchI2CAddr, reg, buf, len);
++}
++
++static void
++rmi4_set_page(uint8_t page)
++{
++	rmi4_write_reg(RMI4_PAGE_SELECT, page);
++}
++
++/* RMI4 detection and query */
++static bool
++rmi4_detect(void)
++{
++	uint8_t buf[10];
++
++	/* Read F01 (RMI device) query registers */
++	rmi4_set_page(0);
++	if (!rmi4_read_block(RMI4_F01_QUERY_BASE, buf, 8)) return false;
++
++	/* Check product ID */
++	if (buf[0] != 0x52 && buf[0] != 0x53) {  /* 'R' or 'S' */
++		kprintf("SWEET G6: RMI4 unexpected product ID 0x%02x\n", buf[0]);
++		return false;
++	}
++
++	/* Read F01 control: check if device is ready */
++	if (!rmi4_read_block(RMI4_F01_CTRL_BASE, buf, 2)) return false;
++	if (!(buf[0] & 0x01)) {  /* RMI4_CTRL0_ENABLE */
++		/* Enable device */
++		buf[0] |= 0x01;
++		rmi4_write_block(RMI4_F01_CTRL_BASE, buf, 2);
++		udelay(10000);
++	}
++
++	/* Query F11 (2D touch) function */
++	rmi4_set_page(0);
++	uint16_t f11_query = RMI4_F11_QUERY_BASE;
++	/* Find F11 function by scanning function list */
++	for (int i = 0; i < 10; i++) {
++		uint16_t fn_base = RMI4_F01_QUERY_BASE + 6 + i * 6;
++		if (!rmi4_read_block(fn_base, buf, 6)) break;
++		if (buf[0] == 0x11) {  /* Function $11 = 2D touch */
++			f11_query = (buf[1] << 8) | buf[2];
++			break;
++		}
++	}
++
++	if (f11_query == RMI4_F11_QUERY_BASE) {
++		kprintf("SWEET G6: F11 function not found\n");
++		return false;
++	}
++
++	/* Read F11 query data */
++	rmi4_set_page(f11_query >> 8);
++	if (!rmi4_read_block(f11_query & 0xFF, buf, 9)) return false;
++
++	gTouchMaxX = (buf[4] << 8) | buf[5];
++	gTouchMaxY = (buf[6] << 8) | buf[7];
++	gTouchNumFingers = buf[8] & 0x0F;
++
++	kprintf("SWEET G6: RMI4 touch: %ux%u, %u fingers\n", gTouchMaxX, gTouchMaxY, gTouchNumFingers);
++	return true;
++}
++
++static void
++rmi4_load_firmware(void)
++{
++	/* Check if firmware update needed */
++	rmi4_set_page(0);
++	uint8_t buf[4];
++	if (!rmi4_read_block(RMI4_F01_CTRL_BASE + 0x04, buf, 4)) return;
++
++	uint32_t fw_version = (buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3];
++	kprintf("SWEET G6: RMI4 current FW version: 0x%08x\n", fw_version);
++
++	/* TODO: Load firmware from blob if version mismatch */
++	/* For now, assume firmware is already loaded by bootloader */
++}
++
++static void
++rmi4_read_touch_data(void)
++{
++	rmi4_set_page(0);
++	uint8_t buf[32];
++
++	/* Read F11 data registers */
++	if (!rmi4_read_block(RMI4_F11_DATA_BASE, buf, 2)) return;
++
++	uint8_t status = buf[0];
++	uint8_t finger_count = buf[1] & 0x0F;
++
++	if (finger_count == 0) {
++		/* No touch: release all */
++		for (int i = 0; i < MAX_TOUCHES; i++) {
++			if (gTouchState[i].active) {
++				gTouchState[i].active = false;
++				touch_report_up(i);
++			}
++		}
++		return;
++	}
++
++	/* Read finger data */
++	uint32_t data_size = 2 + finger_count * 8;  /* 8 bytes per finger */
++	if (!rmi4_read_block(RMI4_F11_DATA_BASE, buf, data_size)) return;
++
++	for (int i = 0; i < finger_count; i++) {
++		uint8_t *f = &buf[2 + i * 8];
++		uint16_t x = (f[1] << 8) | f[0];
++		uint16_t y = (f[3] << 8) | f[2];
++		uint16_t w = (f[5] << 8) | f[4];
++		uint8_t id = f[6] & 0x0F;
++
++		if (id < MAX_TOUCHES) {
++			gTouchState[id].active = true;
++			gTouchState[id].x = x;
++			gTouchState[id].y = y;
++			gTouchState[id].pressure = w;
++			touch_report_move(id, x, y, w);
++		}
++	}
++
++	/* Release fingers not in current report */
++	for (int i = 0; i < MAX_TOUCHES; i++) {
++		if (gTouchState[i].active) {
++			bool found = false;
++			for (int j = 0; j < finger_count; j++) {
++				uint8_t *f = &buf[2 + j * 8];
++				if ((f[6] & 0x0F) == i) { found = true; break; }
++			}
++			if (!found) {
++				gTouchState[i].active = false;
++				touch_report_up(i);
++			}
++		}
++	}
++}
++#endif
+diff --git a/drivers/touch/AppleTouch.h b/drivers/touch/AppleTouch.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/drivers/touch/AppleTouch.h
++++ b/drivers/touch/AppleTouch.h
+@@ -45,6 +45,14 @@
+ #define TOUCH_TYPE_GOODIX   1
+ #define TOUCH_TYPE_FOCALTECH 2
++#define TOUCH_TYPE_RMI4     3
++
++#ifdef SWEET_G6
++#define MAX_TOUCHES         10
++#define SWEET_TOUCH_I2C_BUS 4
++#define SWEET_TOUCH_I2C_ADDR 0x20
++#define SWEET_TOUCH_IRQ_GPIO 123
++#define SWEET_TOUCH_RESET_GPIO 124
++#endif
++
+ extern int gTouchType;
+ extern uint32_t gTouchMaxX, gTouchMaxY;
+ extern uint32_t gTouchNumFingers;
+@@ -56,6 +64,12 @@ extern struct touch_state {
+ 	bool active;
+ 	uint16_t x, y, pressure;
+ } gTouchState[MAX_TOUCHES];
++
++#ifdef SWEET_G6
++extern int gTouchI2CBus;
++extern int gTouchI2CAddr;
++#endif
+
+ extern IOReturn touch_probe(IOService *provider);
+ extern IOReturn touch_start(IOService *provider);

@@ -1,0 +1,87 @@
+diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_perf.c
++++ b/pexpert/arm/pe_perf.c
+@@ -450,6 +450,32 @@ sweet_write_pll(uint32_t pll_base, uint32_t pll_mode, uint32_t l_val_off,
+ 	...
+ #endif
+ }
++
++#ifdef SWEET_G6
++/* G6: CBF (Core Bus Fabric) PLL at 0x136000 in GCC */
++#define SWEET_CBF_PLL_BASE      0x136000
++#define SWEET_CBF_PLL_MODE      0x136004
++#define SWEET_CBF_PLL_L_VAL     0x136008
++#define SWEET_CBF_PLL_ALPHA     0x13600C
++#define SWEET_CBF_PLL_USER_CTL  0x136010
++
++static uint64_t gCbfFreq = 0;
++
++static uint64_t
++sweet_read_cbf_pll(void)
++{
++	if (!gGCCBase) return 0;
++
++	volatile uint32_t *mode_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_MODE);
++	volatile uint32_t *l_val_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_BASE + 0x08);
++	volatile uint32_t *alpha_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_BASE + 0x0C);
++
++	uint32_t mode = *mode_reg;
++	if (!(mode & (1u << 30))) return 0;
++
++	uint32_t l = *l_val_reg & 0x3FF;
++	uint32_t alpha = *alpha_reg & 0xFFFFF;
++	uint64_t rate = 19200000ULL * (l + alpha / 1048576.0) * 2;
++	return rate;
++}
++
++static IOReturn
++sweet_write_cbf_pll(uint64_t freq)
++{
++	if (!gGCCBase) return kIOReturnNotReady;
++
++	volatile uint32_t *mode_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_MODE);
++	volatile uint32_t *l_val_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_BASE + 0x08);
++	volatile uint32_t *alpha_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_BASE + 0x0C);
++	volatile uint32_t *user_ctl_reg = (volatile uint32_t *)(SWEET_GCC_BASE + SWEET_CBF_PLL_BASE + 0x10);
++
++	uint64_t vco = freq * 2;
++	if (vco < 500000000 || vco > 1500000000) return kIOReturnBadArgument;
++
++	uint32_t l = (uint32_t)(vco / 19200000);
++	uint32_t alpha = (uint32_t)(((vco % 19200000) * 1048576) / 19200000);
++
++	*mode_reg &= ~(1u << 30);
++	udelay(10);
++	*l_val_reg = l & 0x3FF;
++	*alpha_reg = alpha & 0xFFFFF;
++	*user_ctl_reg = 0x1;
++	*mode_reg |= (1u << 30);
++
++	for (int i = 0; i < 100; i++) {
++		if (*mode_reg & (1u << 31)) break;
++		udelay(10);
++	}
++
++	gCbfFreq = sweet_read_cbf_pll();
++	kprintf("SWEET G6: CBF PLL set to %llu Hz (actual %llu Hz)\n", freq, gCbfFreq);
++	return (gCbfFreq == freq) ? kIOReturnSuccess : kIOReturnError;
++}
++#endif
+diff --git a/pexpert/arm/pe_perf.h b/pexpert/arm/pe_perf.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_perf.h
++++ b/pexpert/arm/pe_perf.h
+@@ -45,6 +45,10 @@
+ extern uint64_t gGoldFreq, gSilverFreq;
+ extern volatile uint32_t *gGCCBase;
+
++#ifdef SWEET_G6
++extern uint64_t gCbfFreq;
++extern uint64_t sweet_read_cbf_pll(void);
++extern IOReturn sweet_write_cbf_pll(uint64_t freq);
++#endif
++
+ extern void sweet_perf_init(void);
+ extern IOReturn sweet_perf_set_frequency(uint64_t freq, uint32_t cluster);
+ extern uint64_t sweet_read_pll(uint32_t pll_base, uint32_t pll_mode);

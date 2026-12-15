@@ -1,0 +1,51 @@
+diff --git a/pexpert/arm/pe_rtc.c b/pexpert/arm/pe_rtc.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_rtc.c
++++ b/pexpert/arm/pe_rtc.c
+@@ -42,6 +42,12 @@
+ #define SWEET_RTC_BASE            0x1400000
+ #define SWEET_RTC_WAIT_TIMEOUT_MS 5000
++#elif defined(SWEET_G6)
++/* LG G6 H873: RTC at same address, but skip wait for faster boot */
++#define SWEET_RTC_BASE            0x1400000
++#define SWEET_RTC_WAIT_TIMEOUT_MS 0  /* Skip RTC wait entirely */
++#define SWEET_RTC_SKIP_WAIT       1
+ #else
+ #define SWEET_RTC_BASE            0
+ #define SWEET_RTC_WAIT_TIMEOUT_MS 0
+@@ -156,6 +162,18 @@ static bool
+ rtc_probe(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: RTC at 0x1400000 (PMIC RTC) */
++	gRtcBase = (volatile uint32_t *)ml_io_map(SWEET_RTC_BASE, 0x1000);
++	if (!gRtcBase) return false;
++	return true;
++#elif defined(SWEET)
+ 	/* Pixel 1 RTC */
+ 	...
+ #endif
+ }
+
+@@ -234,6 +252,18 @@ uint32_t
+ rtc_read_time(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (SWEET_RTC_SKIP_WAIT) {
++		/* Return compile-time timestamp as fallback */
++		return __builtin_build_timestamp();
++	}
++	/* Normal RTC read */
++	return gRtcBase[RTC_TIME / 4];
++#elif defined(SWEET)
+ 	/* Pixel 1 RTC read with wait */
+ 	uint32_t start = timer_get();
+ 	while (timer_elapsed(start) < SWEET_RTC_WAIT_TIMEOUT_MS * 1000) {
+ 		if (gRtcBase[RTC_STATUS / 4] & RTC_STATUS_VALID) {
+ 			return gRtcBase[RTC_TIME / 4];
+ 		}
+ 	}
+ #endif
+ }

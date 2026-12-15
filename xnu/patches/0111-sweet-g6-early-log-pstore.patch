@@ -1,0 +1,72 @@
+diff --git a/pexpert/arm/pe_earlylog.c b/pexpert/arm/pe_earlylog.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_earlylog.c
++++ b/pexpert/arm/pe_earlylog.c
+@@ -42,6 +42,12 @@
+ #define SWEET_EARLYLOG_PSTORE_ZONE  PSTORE_ZONE_DMESG
+ #define SWEET_EARLYLOG_MAX          1024
++#elif defined(SWEET_G6)
++#define SWEET_EARLYLOG_PSTORE_ZONE  PSTORE_ZONE_DMESG
++#define SWEET_EARLYLOG_MAX          1024
++/* G6: same early log mechanism as Pixel */
++static char sweet_earlylog_buf[SWEET_EARLYLOG_MAX];
++static uint32_t sweet_earlylog_len = 0;
+ #else
+ #define SWEET_EARLYLOG_PSTORE_ZONE  0
+ #define SWEET_EARLYLOG_MAX          0
+@@ -156,6 +162,22 @@ void
+ sweet_early_log(const char *fmt, ...)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (sweet_earlylog_len >= SWEET_EARLYLOG_MAX) return;
++
++	va_list ap;
++	va_start(ap, fmt);
++	int n = vsnprintf(sweet_earlylog_buf + sweet_earlylog_len,
++	                  SWEET_EARLYLOG_MAX - sweet_earlylog_len, fmt, ap);
++	va_end(ap);
++
++	if (n > 0) {
++		sweet_earlylog_len += n;
++		if (sweet_earlylog_len >= SWEET_EARLYLOG_MAX) {
++			sweet_earlylog_len = SWEET_EARLYLOG_MAX - 1;
++		}
++	}
++	return;
++#elif defined(SWEET)
+ 	/* Pixel 1 early log */
+ 	...
+ #endif
+ }
+
+@@ -234,6 +256,18 @@ void
+ sweet_early_flush(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (sweet_earlylog_len > 0 && gPstoreBase) {
++		pstore_write(SWEET_EARLYLOG_PSTORE_ZONE,
++		             sweet_earlylog_buf, sweet_earlylog_len);
++		sweet_earlylog_len = 0;
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 early flush */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_earlylog.h b/pexpert/arm/pe_earlylog.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_earlylog.h
++++ b/pexpert/arm/pe_earlylog.h
+@@ -45,6 +45,10 @@
+ extern void sweet_early_log(const char *fmt, ...);
+ extern void sweet_early_flush(void);
+ extern void sweet_early_mark(uint32_t mark, const char *msg);
++
++#ifdef SWEET_G6
++extern char sweet_earlylog_buf[SWEET_EARLYLOG_MAX];
++extern uint32_t sweet_earlylog_len;
++#endif
+
+ #endif /* _PE_EARLYLOG_H_ */

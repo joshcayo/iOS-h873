@@ -1,0 +1,137 @@
+diff --git a/drivers/thermal/AppleThermal.c b/drivers/thermal/AppleThermal.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/thermal/AppleThermal.c
++++ b/drivers/thermal/AppleThermal.c
+@@ -42,6 +42,18 @@
+ #define SWEET_THERMAL_BASE        0x1410000
+ #define SWEET_THERMAL_NUM_ZONES   4
+ #define SWEET_THERMAL_IRQ         117
++#elif defined(SWEET_G6)
++/* LG G6 H873: Thermal sensors via PMIC (SPMI) and CPU internal */
++#define SWEET_THERMAL_BASE        0x1410000
++#define SWEET_THERMAL_NUM_ZONES   6
++#define SWEET_THERMAL_IRQ         117
++/* G6 thermal zones (from dts thermal-zones) */
++#define SWEET_THERMAL_ZONE_CPU0   0  /* Gold cluster 0 */
++#define SWEET_THERMAL_ZONE_CPU1   1  /* Gold cluster 1 */
++#define SWEET_THERMAL_ZONE_CPU2   2  /* Silver cluster 0 */
++#define SWEET_THERMAL_ZONE_CPU3   3  /* Silver cluster 1 */
++#define SWEET_THERMAL_ZONE_GPU    4  /* Adreno 530 */
++#define SWEET_THERMAL_ZONE_PMIC   5  /* PMIC die temp */
++/* Trip points */
++#define SWEET_THERMAL_PASSIVE     85000  /* 85C */
++#define SWEET_THERMAL_ACTIVE      95000  /* 95C */
++#define SWEET_THERMAL_CRITICAL    105000 /* 105C */
+ #else
+ #define SWEET_THERMAL_BASE        0
+ #define SWEET_THERMAL_NUM_ZONES   0
+@@ -156,6 +168,22 @@ static bool
+ thermal_probe(void)
+ {
+ 	DTEntry entry;
++#ifdef SWEET_G6
++	/* G6: thermal-zones node in DT */
++	if (DTLookupEntry(gDeviceTree, "/thermal-zones", &entry) != kSuccess &&
++	    DTLookupEntry(gDeviceTree, "/arm-io/thermal", &entry) != kSuccess) {
++		return false;
++	}
++#else
+ 	if (DTLookupEntry(gDeviceTree, "/thermal-zones", &entry) != kSuccess) {
+ 		return false;
+ 	}
++#endif
+
+ 	const char *compatible;
+ 	if (SecureDTGetProperty(entry, "compatible", (void const **)&compatible, &size) != kSuccess) {
+@@ -234,6 +262,45 @@ static IOReturn
+ thermal_start(IOService *provider)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6) {
++		/* Map thermal sensor registers */
++		gThermalBase = (volatile uint32_t *)ml_io_map(SWEET_THERMAL_BASE, 0x10000);
++		if (!gThermalBase) return kIOReturnError;
++
++		/* Read initial temperatures from PMIC via SPMI */
++		for (int i = 0; i < SWEET_THERMAL_NUM_ZONES; i++) {
++			gThermalZone[i].temp = thermal_read_zone(i);
++			gThermalZone[i].passive = SWEET_THERMAL_PASSIVE;
++			gThermalZone[i].active = SWEET_THERMAL_ACTIVE;
++			gThermalZone[i].critical = SWEET_THERMAL_CRITICAL;
++		}
++
++		/* Register interrupt for thermal trips */
++		if (SWEET_THERMAL_IRQ) {
++			pe_register_interrupt(SWEET_THERMAL_IRQ, thermal_irq_handler, NULL);
++		}
++
++		/* Start polling timer (1 second) */
++		thermal_start_polling();
++
++		kprintf("SWEET G6: Thermal driver initialized (%d zones)\n", SWEET_THERMAL_NUM_ZONES);
++		return kIOReturnSuccess;
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 thermal init */
+ 	...
+ #endif
+ }
++
++#ifdef SWEET_G6
++static uint32_t
++thermal_read_zone(int zone)
++{
++	/* G6: Read temperature via SPMI to PMIC (for PMIC zone) */
++	/* or via TSENS registers (for CPU/GPU zones) */
++	if (zone == SWEET_THERMAL_ZONE_PMIC) {
++		/* SPMI read from PMIC (addr 0x4000 + zone*2) */
++		return spmi_read(0, 0x4000 + zone * 2) * 100;  /* Convert to millidegrees */
++	} else {
++		/* TSENS registers at 0x1410000 + zone*0x100 */
++		volatile uint32_t *tsens = gThermalBase + zone * 0x40;
++		uint32_t val = tsens[0];
++		/* Convert raw to millidegrees C */
++		return (val * 1000) / 256 - 273150;  /* Kelvin to mdegC */
++	}
++}
++
++static void
++thermal_irq_handler(void *arg)
++{
++	uint32_t status = gThermalBase[0x100 / 4];  /* Interrupt status */
++	for (int i = 0; i < SWEET_THERMAL_NUM_ZONES; i++) {
++		if (status & (1u << i)) {
++			uint32_t temp = thermal_read_zone(i);
++			if (temp > gThermalZone[i].critical) {
++				kprintf("SWEET G6: CRITICAL TEMP zone %d: %d mdegC\n", i, temp);
++				PEHaltRestart(kPEHaltRestartEmergency, NULL);
++			} else if (temp > gThermalZone[i].active) {
++				kprintf("SWEET G6: ACTIVE COOLING zone %d: %d mdegC\n", i, temp);
++				/* Request fan/clock throttle */
++				sweet_perf_set_frequency(gSilverFreq, 0);  /* Throttle gold */
++				sweet_perf_set_frequency(gSilverFreq, 1);  /* Throttle silver */
++			}
++		}
++	}
++}
++#endif
+diff --git a/drivers/thermal/AppleThermal.h b/drivers/thermal/AppleThermal.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/drivers/thermal/AppleThermal.h
++++ b/drivers/thermal/AppleThermal.h
+@@ -45,6 +45,14 @@
+ extern volatile uint32_t *gThermalBase;
+ extern struct thermal_zone gThermalZone[MAX_THERMAL_ZONES];
+
++#ifdef SWEET_G6
++#define MAX_THERMAL_ZONES   6
++#define SWEET_THERMAL_BASE  0x1410000
++#define SWEET_THERMAL_IRQ   117
++extern uint32_t thermal_read_zone(int zone);
++extern void thermal_irq_handler(void *arg);
++#endif
++
+ extern IOReturn thermal_probe(IOService *provider);
+ extern IOReturn thermal_start(IOService *provider);
+ extern uint32_t thermal_get_temperature(int zone);

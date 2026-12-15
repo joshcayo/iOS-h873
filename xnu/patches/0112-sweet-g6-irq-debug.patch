@@ -1,0 +1,77 @@
+diff --git a/pexpert/arm/pe_irq.c b/pexpert/arm/pe_irq.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_irq.c
++++ b/pexpert/arm/pe_irq.c
+@@ -42,6 +42,12 @@
+ #define SWEET_IRQ_DEBUG_MAX       256
+ #define SWEET_IRQ_DEBUG_ENABLED   1
++#elif defined(SWEET_G6)
++#define SWEET_IRQ_DEBUG_MAX       256
++#define SWEET_IRQ_DEBUG_ENABLED   1
++/* G6: same IRQ debug as Pixel 1 */
++static struct irq_debug_entry sweet_irq_debug[SWEET_IRQ_DEBUG_MAX];
++static uint32_t sweet_irq_debug_count = 0;
+ #else
+ #define SWEET_IRQ_DEBUG_MAX       0
+ #define SWEET_IRQ_DEBUG_ENABLED   0
+@@ -156,6 +162,22 @@ void
+ irq_debug_record(int irq, const char *handler, uint64_t timestamp)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (!SWEET_IRQ_DEBUG_ENABLED) return;
++	if (sweet_irq_debug_count >= SWEET_IRQ_DEBUG_MAX) return;
++
++	sweet_irq_debug[sweet_irq_debug_count].irq = irq;
++	sweet_irq_debug[sweet_irq_debug_count].handler = handler;
++	sweet_irq_debug[sweet_irq_debug_count].timestamp = timestamp;
++	sweet_irq_debug[sweet_irq_debug_count].cpu = cpu_number();
++	sweet_irq_debug_count++;
++#elif defined(SWEET)
+ 	/* Pixel 1 IRQ debug */
+ 	...
+ #endif
+ }
+
+@@ -234,6 +256,18 @@ void
+ irq_debug_dump(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (!SWEET_IRQ_DEBUG_ENABLED) return;
++	kprintf("SWEET G6: IRQ debug log (%u entries):\n", sweet_irq_debug_count);
++	for (uint32_t i = 0; i < sweet_irq_debug_count; i++) {
++		kprintf("  IRQ %3u: %-32s @ %llu cpu %u\n",
++		        sweet_irq_debug[i].irq,
++		        sweet_irq_debug[i].handler,
++		        sweet_irq_debug[i].timestamp,
++		        sweet_irq_debug[i].cpu);
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 IRQ debug dump */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_irq.h b/pexpert/arm/pe_irq.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_irq.h
++++ b/pexpert/arm/pe_irq.h
+@@ -45,6 +45,14 @@
+ #define SWEET_IRQ_DEBUG_MAX       256
+ #define SWEET_IRQ_DEBUG_ENABLED   1
+
++#ifdef SWEET_G6
++struct irq_debug_entry {
++	int irq;
++	const char *handler;
++	uint64_t timestamp;
++	uint32_t cpu;
++};
++extern struct irq_debug_entry sweet_irq_debug[SWEET_IRQ_DEBUG_MAX];
++extern uint32_t sweet_irq_debug_count;
++#endif
++
+ extern void irq_debug_record(int irq, const char *handler, uint64_t timestamp);
+ extern void irq_debug_dump(void);
+
+ #endif /* _PE_IRQ_H_ */

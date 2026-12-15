@@ -1,0 +1,116 @@
+diff --git a/pexpert/arm/pe_ufs.c b/pexpert/arm/pe_ufs.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_ufs.c
++++ b/pexpert/arm/pe_ufs.c
+@@ -42,6 +42,18 @@
+ #define SWEET_UFS_BASE          0x7464000
+ #define SWEET_UFS_IRQ           116
+ #define SWEET_UFS_MAX_LUNS      8
++#elif defined(SWEET_G6)
++/* LG G6 H873: UFS at same address as Pixel 1 (0x7464900 per dts) */
++#define SWEET_UFS_BASE          0x7464900
++#define SWEET_UFS_IRQ           116
++#define SWEET_UFS_MAX_LUNS      8
++/* G6 UFS: Samsung KLUCG4J1ED-B0C1 (256GB) or similar */
++#define SWEET_UFS_VENDOR        0x15  /* Samsung */
++#define SWEET_UFS_PRODUCT       0x0001
++#define SWEET_UFS_FW_VERSION    0x100
+ #else
+ #define SWEET_UFS_BASE          0
+ #define SWEET_UFS_IRQ           0
+@@ -156,6 +168,12 @@ static bool
+ ufs_probe(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: UFS at 0x7464900, same IRQ as Pixel */
++	gUfsBase = (volatile uint32_t *)ml_io_map(SWEET_UFS_BASE, 0x1000);
++	if (!gUfsBase) return false;
++	gUfsIrq = SWEET_UFS_IRQ;
++#elif defined(SWEET)
+ 	/* Pixel 1: UFS at 0x7464000 */
+ 	gUfsBase = (volatile uint32_t *)ml_io_map(SWEET_UFS_BASE, 0x1000);
+ 	if (!gUfsBase) return false;
+@@ -234,6 +252,18 @@ static IOReturn
+ ufs_init(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: Same UFS controller as Pixel 1 (Synopsys UFS host) */
++	/* Reset controller */
++	gUfsBase[UFS_HCLKDIV / 4] = 0x1;  /* Divide by 2 */
++	gUfsBase[UFS_CLKSCALE / 4] = 0x2; /* 125 MHz */
++	udelay(1000);
++
++	/* Link startup: same sequence as Pixel */
++	ufs_link_startup();
++
++	/* Query device */
++	if (!ufs_query_device()) return kIOReturnError;
++#elif defined(SWEET)
+ 	/* Pixel 1 UFS init */
+ 	...
+ #endif
+ }
+
+@@ -312,6 +342,45 @@ static bool
+ ufs_query_device(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: Query UFS device geometry */
++	ufs_send_command(UFS_NOP, 0, 0, 0);
++	ufs_send_command(UFS_QUERY, UFS_QUERY_READ, UFS_QUERY_STANDARD, UFS_QUERY_DEVICE);
++
++	/* Read device descriptor */
++	uint8_t dev_desc[64];
++	if (!ufs_read_descriptor(UFS_DESC_DEVICE, 0, dev_desc, sizeof(dev_desc))) {
++		return false;
++	}
++
++	/* Verify Samsung vendor */
++	if (dev_desc[2] != SWEET_UFS_VENDOR) {
++		kprintf("SWEET G6: Unexpected UFS vendor 0x%02x\n", dev_desc[2]);
++	}
++
++	/* Read geometry from unit descriptor (LUN 0 = userdata) */
++	uint8_t unit_desc[64];
++	if (!ufs_read_descriptor(UFS_DESC_UNIT, 0, unit_desc, sizeof(unit_desc))) {
++		return false;
++	}
++
++	gUfsBlockSize = 1 << (unit_desc[12] & 0xF);  /* Logical block size */
++	gUfsNumBlocks = (unit_desc[8] << 24) | (unit_desc[9] << 16) |
++	                 (unit_desc[10] << 8) | unit_desc[11];
++
++	kprintf("SWEET G6: UFS LUN0: %llu blocks x %u bytes = %llu MB\n",
++	        gUfsNumBlocks, gUfsBlockSize,
++	        (gUfsNumBlocks * gUfsBlockSize) / (1024 * 1024));
++
++	/* Configure for userdata partition (LUN 0) */
++	ufs_select_lun(0);
++	return true;
++#elif defined(SWEET)
+ 	/* Pixel 1 UFS query */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_ufs.h b/pexpert/arm/pe_ufs.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_ufs.h
++++ b/pexpert/arm/pe_ufs.h
+@@ -45,6 +45,12 @@
+ extern volatile uint32_t *gUfsBase;
+ extern uint32_t gUfsIrq;
+ extern uint32_t gUfsBlockSize;
++extern uint64_t gUfsNumBlocks;
++
++#ifdef SWEET_G6
++extern uint8_t SWEET_UFS_VENDOR;
++extern uint16_t SWEET_UFS_PRODUCT;
++extern uint16_t SWEET_UFS_FW_VERSION;
++#endif
+
+ extern bool ufs_probe(void);
+ extern IOReturn ufs_init(void);
+ extern IOReturn ufs_read(uint64_t lba, uint32_t blocks, void *buf);

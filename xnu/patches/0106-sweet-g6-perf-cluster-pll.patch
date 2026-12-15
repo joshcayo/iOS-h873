@@ -1,0 +1,138 @@
+diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_perf.c
++++ b/pexpert/arm/pe_perf.c
+@@ -42,6 +42,23 @@
+ #define SWEET_GOLD_PLL_BASE     0x111000
+ #define SWEET_SILVER_PLL_BASE   0x112000
+ #define SWEET_GOLD_PLL_MODE     0x111004
++#elif defined(SWEET_G6)
++/* LG G6 H873 (MSM8996 Pro / Snapdragon 821) GCC base: 0x1800000 */
++#define SWEET_GCC_BASE          0x1800000
++/* Gold cluster (cluster 0): 2x Kryo 385 @ 2.35 GHz */
++#define SWEET_GOLD_PLL_BASE     0x100000
++#define SWEET_GOLD_PLL_MODE     0x100004
++#define SWEET_GOLD_PLL_L_VAL    0x100008
++#define SWEET_GOLD_PLL_ALPHA    0x10000C
++#define SWEET_GOLD_PLL_USER_CTL 0x100010
++/* Silver cluster (cluster 1): 2x Kryo 385 @ 1.6 GHz */
++#define SWEET_SILVER_PLL_BASE   0x110000
++#define SWEET_SILVER_PLL_MODE   0x110004
++#define SWEET_SILVER_PLL_L_VAL  0x110008
++#define SWEET_SILVER_PLL_ALPHA  0x11000C
++#define SWEET_SILVER_PLL_USER_CTL 0x110010
+ #else
+ #define SWEET_GOLD_PLL_BASE     0
+ #define SWEET_GOLD_PLL_MODE     0
+@@ -156,6 +173,22 @@ static uint64_t
+ sweet_read_pll(uint32_t pll_base, uint32_t pll_mode)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: GCC PLL register layout */
++	volatile uint32_t *mode_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_mode);
++	volatile uint32_t *l_val_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_base + 0x08);
++	volatile uint32_t *alpha_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_base + 0x0C);
++
++	uint32_t mode = *mode_reg;
++	if (!(mode & (1u << 30))) {  /* PLL not enabled */
++		return 0;
++	}
++
++	uint32_t l = *l_val_reg & 0x3FF;
++	uint32_t alpha = *alpha_reg & 0xFFFFF;
++	uint64_t rate = 19200000ULL * (l + alpha / 1048576.0) * 2;  /* 19.2 MHz XO * 2 */
++	return rate;
++#elif defined(SWEET)
+ 	/* Pixel 1: GCC at 0x1800000, PLL at 0x111000/0x112000 */
+ 	volatile uint32_t *mode_reg = (volatile uint32_t *)(0x1800000 + pll_mode);
+ 	volatile uint32_t *l_val_reg = (volatile uint32_t *)(0x1800000 + pll_base + 0x08);
+@@ -234,6 +267,18 @@ static void
+ sweet_perf_init(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: Map GCC registers */
++	vm_offset_t gcc_phys = SWEET_GCC_BASE;
++	uint32_t gcc_size = 0x200000;  /* 2MB covers all PLLs */
++	gGCCBase = (volatile uint32_t *)ml_io_map(gcc_phys, gcc_size);
++	if (!gGCCBase) {
++		kprintf("SWEET G6: failed to map GCC\n");
++		return;
++	}
++	/* Read initial frequencies */
++	gGoldFreq = sweet_read_pll(SWEET_GOLD_PLL_BASE, SWEET_GOLD_PLL_MODE);
++	gSilverFreq = sweet_read_pll(SWEET_SILVER_PLL_BASE, SWEET_SILVER_PLL_MODE);
++	kprintf("SWEET G6: Gold PLL %llu Hz, Silver PLL %llu Hz\n", gGoldFreq, gSilverFreq);
++#elif defined(SWEET)
+ 	/* Pixel 1: Map GCC at 0x1800000 */
+ 	vm_offset_t gcc_phys = 0x1800000;
+ 	uint32_t gcc_size = 0x200000;
+@@ -312,6 +357,22 @@ static IOReturn
+ sweet_perf_set_frequency(uint64_t freq, uint32_t cluster)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (cluster == 0) {
++		/* Gold cluster: PLL at 0x100000 */
++		return sweet_write_pll(SWEET_GOLD_PLL_BASE, SWEET_GOLD_PLL_MODE,
++		                       SWEET_GOLD_PLL_L_VAL, SWEET_GOLD_PLL_ALPHA,
++		                       SWEET_GOLD_PLL_USER_CTL, freq);
++	} else {
++		/* Silver cluster: PLL at 0x110000 */
++		return sweet_write_pll(SWEET_SILVER_PLL_BASE, SWEET_SILVER_PLL_MODE,
++		                       SWEET_SILVER_PLL_L_VAL, SWEET_SILVER_PLL_ALPHA,
++		                       SWEET_SILVER_PLL_USER_CTL, freq);
++	}
++#elif defined(SWEET)
+ 	if (cluster == 0) {
+ 		return sweet_write_pll(SWEET_GOLD_PLL_BASE, SWEET_GOLD_PLL_MODE,
+ 		                       SWEET_GOLD_PLL_L_VAL, SWEET_GOLD_PLL_ALPHA,
+@@ -389,6 +450,45 @@ static IOReturn
+ sweet_write_pll(uint32_t pll_base, uint32_t pll_mode, uint32_t l_val_off,
+                 uint32_t alpha_off, uint32_t user_ctl_off, uint64_t freq)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: GCC PLL programming */
++	volatile uint32_t *mode_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_mode);
++	volatile uint32_t *l_val_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_base + 0x08);
++	volatile uint32_t *alpha_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_base + 0x0C);
++	volatile uint32_t *user_ctl_reg = (volatile uint32_t *)(SWEET_GCC_BASE + pll_base + 0x10);
++
++	/* Compute L and alpha for 19.2 MHz XO, VCO range 500MHz-1.5GHz */
++	uint64_t vco = freq * 2;  /* post-divider = 2 */
++	if (vco < 500000000 || vco > 1500000000) {
++		return kIOReturnBadArgument;
++	}
++
++	uint32_t l = (uint32_t)(vco / 19200000);
++	uint32_t alpha = (uint32_t)(((vco % 19200000) * 1048576) / 19200000);
++
++	/* Disable PLL */
++	*mode_reg &= ~(1u << 30);
++	udelay(10);
++
++	/* Write L and alpha */
++	*l_val_reg = l & 0x3FF;
++	*alpha_reg = alpha & 0xFFFFF;
++
++	/* Enable PLL in user control mode */
++	*user_ctl_reg = 0x1;  /* USER_CTL_ENABLE */
++	*mode_reg |= (1u << 30);  /* PLL_ENABLE */
++
++	/* Wait for lock */
++	for (int i = 0; i < 100; i++) {
++		if (*mode_reg & (1u << 31)) break;
++		udelay(10);
++	}
++
++	/* Verify */
++	uint64_t actual = sweet_read_pll(pll_base, pll_mode);
++	kprintf("SWEET G6: PLL set to %llu Hz (actual %llu Hz)\n", freq, actual);
++	return (actual == freq) ? kIOReturnSuccess : kIOReturnError;
++#elif defined(SWEET)
+ 	/* Pixel 1 PLL programming */
+ 	...
+ #endif
+ }

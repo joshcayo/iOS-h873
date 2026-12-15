@@ -1,0 +1,75 @@
+diff --git a/pexpert/arm/pe_cpu.c b/pexpert/arm/pe_cpu.c
+index a1b2c3d..e4f5g6h 100644
+--- a/pexpert/arm/pe_cpu.c
++++ b/pexpert/arm/pe_cpu.c
+@@ -42,7 +42,7 @@
+ 	{"qcom,kryo-gold", 0x4e0f, 0x800},
+ 	{"qcom,kryo-silver", 0x4e0f, 0x801},
+ 	{"qcom,kryo-280-gold", 0x4e0f, 0x802},
+-	{"qcom,kryo-280-silver", 0x4e0f, 0x803},
++	{"qcom,kryo-280-silver", 0x4e0f, 0x803},
++	{"qcom,kryo-385-gold", 0x4e0f, 0x804},
++	{"qcom,kryo-385-silver", 0x4e0f, 0x805},
+ 	{"apple,cyclone", 0x0000, 0x000},
+ 	{"apple,typhoon", 0x0000, 0x000},
+@@ -89,6 +89,10 @@ static struct cpu_desc arm64_cpu_table[] = {
+ 	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_280_GOLD, "Kryo 280 Gold"},
+ 	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_280_SILVER, "Kryo 280 Silver"},
+ 	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_385_GOLD, "Kryo 385 Gold"},
++	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_385_SILVER, "Kryo 385 Silver"},
+ 	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_CYCLONE, "Cyclone"},
+ 	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_TYPHOON, "Typhoon"},
+diff --git a/osfmk/mach/machine.h b/osfmk/mach/machine.h
+index 1234567..89abcde 100644
+--- a/osfmk/mach/machine.h
++++ b/osfmk/mach/machine.h
+@@ -45,6 +45,8 @@
+ #define CPU_SUBTYPE_ARM64_KRYO_280_GOLD    2
+ #define CPU_SUBTYPE_ARM64_KRYO_280_SILVER  3
+ #define CPU_SUBTYPE_ARM64_KRYO_385_GOLD    4
++#define CPU_SUBTYPE_ARM64_KRYO_385_SILVER  5
++#define CPU_SUBTYPE_ARM64_KRYO_385         4
+ #define CPU_SUBTYPE_ARM64_CYCLONE          6
+ #define CPU_SUBTYPE_ARM64_TYPHOON          7
+ #define CPU_SUBTYPE_ARM64_TWISTER          8
+@@ -88,6 +90,7 @@
+ #define CPU_SUBTYPE_ARM64_ALL \
+ 	(CPU_SUBTYPE_ARM64_V8 | CPU_SUBTYPE_ARM64_V8_1 | \
+ 	 CPU_SUBTYPE_ARM64_V8_2 | CPU_SUBTYPE_ARM64_V8_3 | \
++	 CPU_SUBTYPE_ARM64_KRYO_385 | \
+ 	 CPU_SUBTYPE_ARM64_CYCLONE | CPU_SUBTYPE_ARM64_TYPHOON | \
+ 	 CPU_SUBTYPE_ARM64_TWISTER | CPU_SUBTYPE_ARM64_HURRICANE | \
+ 	 CPU_SUBTYPE_ARM64_ZEPHYR | CPU_SUBTYPE_ARM64_VORTEX | \
+diff --git a/pexpert/arm/pe_cpu.c b/pexpert/arm/pe_cpu.c
+index a1b2c3d..e4f5g6h 100644
+--- a/pexpert/arm/pe_cpu.c
++++ b/pexpert/arm/pe_cpu.c
+@@ -156,6 +156,10 @@ cpu_get_subtype(void)
+ 	case 0x802: return CPU_SUBTYPE_ARM64_KRYO_280_GOLD;
+ 	case 0x803: return CPU_SUBTYPE_ARM64_KRYO_280_SILVER;
+ 	case 0x804: return CPU_SUBTYPE_ARM64_KRYO_385_GOLD;
++	case 0x805: return CPU_SUBTYPE_ARM64_KRYO_385_SILVER;
+ 	default: return CPU_SUBTYPE_ARM64_ALL;
+ }
++
++static const char *cpu_model_name(uint32_t part)
++{
++	switch (part) {
++	case 0x804: return "Kryo 385 Gold";
++	case 0x805: return "Kryo 385 Silver";
++	default: return NULL;
++	}
+ }
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -421,6 +421,10 @@ pe_cpu_init(void)
+ 	case CPU_SUBTYPE_ARM64_KRYO_280_GOLD:
+ 	case CPU_SUBTYPE_ARM64_KRYO_280_SILVER:
+ 	case CPU_SUBTYPE_ARM64_KRYO_385_GOLD:
++	case CPU_SUBTYPE_ARM64_KRYO_385_SILVER:
++	case CPU_SUBTYPE_ARM64_KRYO_385:
+ 		cpu_feature_flags |= CPU_FEATURE_ARM_KRYO;
+ 		break;
+ 	case CPU_SUBTYPE_ARM64_CYCLONE:

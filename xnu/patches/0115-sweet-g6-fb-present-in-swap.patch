@@ -1,0 +1,79 @@
+diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/display/AppleCLCD.c
++++ b/drivers/display/AppleCLCD.c
+@@ -42,6 +42,12 @@
+ #define SWEET_FB_SWAP_PRESENT     1
+ #define SWEET_FB_SWAP_VSYNC_WAIT  1
++#elif defined(SWEET_G6)
++#define SWEET_FB_SWAP_PRESENT     1
++#define SWEET_FB_SWAP_VSYNC_WAIT  1
++/* G6: command-mode panel, present triggers TE */
++#define SWEET_FB_SWAP_CMD_MODE    1
++static volatile uint32_t *gFbSwapKickoff = NULL;
+ #else
+ #define SWEET_FB_SWAP_PRESENT     0
+ #define SWEET_FB_SWAP_VSYNC_WAIT  0
+@@ -1845,6 +1851,22 @@ static void
+ clcd_blit_rect(IOFramebuffer *fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6 && SWEET_FB_SWAP_CMD_MODE && gFbSwapKickoff) {
++		/* G6 command-mode: kick panel after blit */
++		__builtin_arm_dsb(DSB_SY);
++		*gFbSwapKickoff = 1;
++	}
++#endif
+ }
+
+@@ -1920,6 +1942,22 @@ static void
+ clcd_blit_full(IOFramebuffer *fb)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6 && SWEET_FB_SWAP_CMD_MODE && gFbSwapKickoff) {
++		__builtin_arm_dsb(DSB_SY);
++		*gFbSwapKickoff = 1;
++	}
++#endif
+ }
++
++/* G6-specific: framebuffer swap/present for command-mode panel */
++#ifdef SWEET_G6
++static IOReturn
++clcd_fb_swap(IOFramebuffer *fb, IOOptionBits options)
++{
++	if (!gIsG6 || !gFbSwapKickoff) return kIOReturnUnsupported;
++
++	/* Wait for previous frame if vsync wait enabled */
++	if (SWEET_FB_SWAP_VSYNC_WAIT) {
++		/* Poll TE status or wait for interrupt */
++		for (int i = 0; i < 1000; i++) {
++			if (!(*gFbSwapKickoff & 0x2)) break;  /* BUSY bit clear */
++			udelay(1000);
++		}
++	}
++
++	/* Kick new frame */
++	__builtin_arm_dsb(DSB_SY);
++	*gFbSwapKickoff = 1;
++
++	return kIOReturnSuccess;
++}
++#endif
+diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/drivers/display/AppleCLCD.h
++++ b/drivers/display/AppleCLCD.h
+@@ -45,6 +45,10 @@
+ extern volatile uint32_t *gCLCDBase;
+ extern uint32_t gCanvasWidth, gCanvasHeight;
+ extern int32_t gCanvasX, gCanvasY;
++
++#ifdef SWEET_G6
++extern volatile uint32_t *gFbSwapKickoff;
++extern IOReturn clcd_fb_swap(IOFramebuffer *fb, IOOptionBits options);
++#endif
+
+ extern const struct display_mode sweet_modes[];

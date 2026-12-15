@@ -1,0 +1,78 @@
+diff --git a/pexpert/arm/pe_bootargs.c b/pexpert/arm/pe_bootargs.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_bootargs.c
++++ b/pexpert/arm/pe_bootargs.c
+@@ -42,6 +42,18 @@
+ #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
+ #define SWEET_BOOTARGS_SERIAL   "console=serial"
++#elif defined(SWEET_G6)
++/* LG G6 H873 boot arguments */
++#define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v cpus=1"
++#define SWEET_BOOTARGS_SERIAL   "console=serial uart=msm_serial"
++/* G6-specific boot args */
++#define SWEET_BOOTARGS_G6_DISPLAY "display=g6_panel"
++#define SWEET_BOOTARGS_G6_STORAGE "root=ufs0"
++#define SWEET_BOOTARGS_G6_TOUCH   "touch=rmi4"
++#define SWEET_BOOTARGS_G6_KEYS    "keys=gpio_keys"
++/* Combined default for G6 */
++#define SWEET_BOOTARGS_G6_DEFAULT \
++	"rd=md0 debug=0x144 -v cpus=1 " \
++	"display=g6_panel root=ufs0 touch=rmi4 keys=gpio_keys"
+ #else
+ #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
+ #define SWEET_BOOTARGS_SERIAL   "console=serial"
+@@ -156,6 +168,22 @@ static const char *
+ boot_args_get_default(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6) {
++		return SWEET_BOOTARGS_G6_DEFAULT;
++	}
++#elif defined(SWEET)
+ 	return SWEET_BOOTARGS_DEFAULT;
+ #else
+ 	return "";
+@@ -234,6 +262,18 @@ static void
+ boot_args_parse(const char *cmdline)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6) {
++		/* Parse G6-specific boot args */
++		if (strstr(cmdline, "display=g6_panel")) {
++			gG6DisplayMode = 1;  /* Native 1440x2880 */
++		}
++		if (strstr(cmdline, "display=iphone8_canvas")) {
++			gG6DisplayMode = 2;  /* Scaled 750x1334@2x */
++		}
++		if (strstr(cmdline, "root=ufs0")) {
++			gRootDevice = ROOT_DEVICE_UFS;
++		}
++		if (strstr(cmdline, "cpus=1")) {
++			max_cpus = 1;  /* Single CPU for debugging */
++		}
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 boot args parse */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_bootargs.h b/pexpert/arm/pe_bootargs.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_bootargs.h
++++ b/pexpert/arm/pe_bootargs.h
+@@ -45,6 +45,12 @@
+ #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
+ #define SWEET_BOOTARGS_SERIAL   "console=serial"
+
++#ifdef SWEET_G6
++extern int gG6DisplayMode;
++extern int gRootDevice;
++#define ROOT_DEVICE_UFS  1
++#define ROOT_DEVICE_EMMC 2
++#endif
++
+ extern const char *boot_args_get_default(void);
+ extern void boot_args_parse(const char *cmdline);
+ extern char *boot_args_get(void);

@@ -1,0 +1,129 @@
+diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/display/AppleCLCD.c
++++ b/drivers/display/AppleCLCD.c
+@@ -1845,6 +1845,52 @@ static void
+ clcd_blit_rect(IOFramebuffer *fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+ {
+ 	...
+
++#ifdef SWEET_G6
++	if (gIsG6) {
++		/* G6: 1440x2880, 24bpp or 32bpp, word-packed blit */
++		uint32_t bypp = gFramebufferBPP / 8;
++		uint32_t stride = gFramebufferStride;
++		volatile uint8_t *dst = (volatile uint8_t *)gFramebufferBase + y * stride + x * bypp;
++		volatile uint8_t *src = (volatile uint8_t *)gBackingStoreBase + y * stride + x * bypp;
++
++		if (bypp == 4) {
++			/* 32bpp: fast 64-bit word copy */
++			for (uint32_t row = 0; row < h; row++) {
++				volatile uint64_t *d64 = (volatile uint64_t *)dst;
++				volatile uint64_t *s64 = (volatile uint64_t *)src;
++				uint32_t words = (w * 4) / 8;
++				for (uint32_t i = 0; i < words; i++) {
++					d64[i] = s64[i];
++				}
++				dst += stride;
++				src += stride;
++			}
++		} else if (bypp == 3) {
++			/* 24bpp: expand to 32-bit words for aligned writes */
++			for (uint32_t row = 0; row < h; row++) {
++				volatile uint32_t *d32 = (volatile uint32_t *)dst;
++				volatile uint8_t *s8 = src;
++				for (uint32_t col = 0; col < w; col++) {
++					uint32_t px = s8[0] | (s8[1] << 8) | (s8[2] << 16);
++					d32[col] = px;
++					s8 += 3;
++				}
++				dst += stride;
++				src += stride;
++			}
++		}
++		/* Kick off panel transfer for command-mode */
++		if (gCLCDKickoffReg) {
++			__builtin_arm_dsb(DSB_SY);
++			*gCLCDKickoffReg = 1;
++		}
++		return;
++	}
++#endif
++
+ 	/* Existing Pixel 1 blit */
+ 	...
+ }
+
+@@ -1920,6 +1966,32 @@ static void
+ clcd_blit_full(IOFramebuffer *fb)
+ {
+ 	...
+
++#ifdef SWEET_G6
++	if (gIsG6) {
++		/* G6 full blit: same as rect but full dimensions */
++		clcd_blit_rect(fb, 0, 0, gCanvasWidth, gCanvasHeight);
++		return;
++	}
++#endif
++
+ 	/* Existing sweet full blit */
+ 	...
+ }
+
++/* G6-specific: framebuffer format conversion for canvas scaling */
++#ifdef SWEET_G6
++static void
++clcd_convert_canvas_to_native(void)
++{
++	/* Scale 1500x2668 canvas (iPhone 8 @2x) to 1440x2880 native */
++	/* This is a simple nearest-neighbor for now; can be improved with bilinear */
++	uint32_t src_w = 1500, src_h = 2668;
++	uint32_t dst_w = 1440, dst_h = 2880;
++	uint32_t bypp = gFramebufferBPP / 8;
++
++	volatile uint8_t *src = (volatile uint8_t *)gBackingStoreBase;
++	volatile uint8_t *dst = (volatile uint8_t *)gFramebufferBase;
++
++	for (uint32_t dy = 0; dy < dst_h; dy++) {
++		uint32_t sy = (dy * src_h) / dst_h;
++		volatile uint8_t *srow = src + sy * gBackingStoreStride;
++		volatile uint8_t *drow = dst + dy * gFramebufferStride;
++
++		for (uint32_t dx = 0; dx < dst_w; dx++) {
++			uint32_t sx = (dx * src_w) / dst_w;
++			if (bypp == 4) {
++				*(volatile uint32_t *)(drow + dx * 4) = *(volatile uint32_t *)(srow + sx * 4);
++			} else if (bypp == 3) {
++				drow[dx * 3 + 0] = srow[sx * 3 + 0];
++				drow[dx * 3 + 1] = srow[sx * 3 + 1];
++				drow[dx * 3 + 2] = srow[sx * 3 + 2];
++			}
++		}
++	}
++
++	if (gCLCDKickoffReg) {
++		__builtin_arm_dsb(DSB_SY);
++		*gCLCDKickoffReg = 1;
++	}
++}
++#endif
+diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/drivers/display/AppleCLCD.h
++++ b/drivers/display/AppleCLCD.h
+@@ -164,6 +164,12 @@ extern volatile uint32_t *gCLCDBase;
+ extern uint32_t gCanvasWidth, gCanvasHeight;
+ extern int32_t gCanvasX, gCanvasY;
+
++#ifdef SWEET_G6
++extern bool gIsG6;
++extern volatile uint32_t *gCLCDKickoffReg;
++extern uint32_t gFramebufferBPP;
++extern uint32_t gFramebufferStride;
++extern volatile void *gFramebufferBase;
++extern volatile void *gBackingStoreBase;
++extern uint32_t gBackingStoreStride;
++#endif
+
+ extern const struct display_mode sweet_modes[];

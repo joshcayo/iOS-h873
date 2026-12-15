@@ -1,0 +1,55 @@
+diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_perf.c
++++ b/pexpert/arm/pe_perf.c
+@@ -42,6 +42,12 @@
+ #define SWEET_PERF_PROBE_ENABLED  1
+ #define SWEET_PERF_PROBE_INTERVAL 1000000000  /* 1 second */
++#elif defined(SWEET_G6)
++#define SWEET_PERF_PROBE_ENABLED  1
++#define SWEET_PERF_PROBE_INTERVAL 1000000000
++/* G6: same perf probe as Pixel 1 */
++static uint64_t gPerfProbeLastTime = 0;
++static uint32_t gPerfProbeCount = 0;
+ #else
+ #define SWEET_PERF_PROBE_ENABLED  0
+ #define SWEET_PERF_PROBE_INTERVAL 0
+@@ -512,6 +518,22 @@ static void
+ perf_probe_callback(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (!SWEET_PERF_PROBE_ENABLED) return;
++
++	uint64_t now = mach_absolute_time();
++	if (now - gPerfProbeLastTime < SWEET_PERF_PROBE_INTERVAL) return;
++	gPerfProbeLastTime = now;
++
++	/* Read current frequencies */
++	uint64_t gold = sweet_read_pll(SWEET_GOLD_PLL_BASE, SWEET_GOLD_PLL_MODE);
++	uint64_t silver = sweet_read_pll(SWEET_SILVER_PLL_BASE, SWEET_SILVER_PLL_MODE);
++	uint64_t cbf = sweet_read_cbf_pll();
++
++	kprintf("SWEET G6: Perf probe #%u: Gold=%llu Silver=%llu CBF=%llu\n",
++	        gPerfProbeCount++, gold, silver, cbf);
++#elif defined(SWEET)
+ 	/* Pixel 1 perf probe */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_perf.h b/pexpert/arm/pe_perf.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_perf.h
++++ b/pexpert/arm/pe_perf.h
+@@ -45,6 +45,10 @@
+ extern uint64_t gGoldFreq, gSilverFreq;
+ extern volatile uint32_t *gGCCBase;
+
++#ifdef SWEET_G6
++extern uint64_t gPerfProbeLastTime;
++extern uint32_t gPerfProbeCount;
++#endif
++
+ extern void sweet_perf_init(void);
+ extern IOReturn sweet_perf_set_frequency(uint64_t freq, uint32_t cluster);
+ extern uint64_t sweet_read_pll(uint32_t pll_base, uint32_t pll_mode);

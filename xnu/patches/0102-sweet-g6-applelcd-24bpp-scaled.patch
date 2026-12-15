@@ -1,0 +1,241 @@
+diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
+index 9f8e7d6..a1b2c3d 100644
+--- a/drivers/display/AppleCLCD.c
++++ b/drivers/display/AppleCLCD.c
+@@ -542,6 +542,23 @@ static const struct display_timing display_timings[] = {
+ 	.flags = 0,
+ };
+
++/* LG G6 H873 (lucye): 1440x2880@60Hz, DSC, portrait panel */
++static const struct display_timing g6_display_timing = {
++	.pixel_clock = 297000000,
++	.h_active = 1440,
++	.h_front_porch = 48,
++	.h_back_porch = 80,
++	.h_sync = 32,
++	.v_active = 2880,
++	.v_front_porch = 16,
++	.v_back_porch = 32,
++	.v_sync = 4,
++	.flags = DISPLAY_FLAGS_DE_ONLY | DISPLAY_FLAGS_DSC,
++};
++
++/* iPhone 8 canvas on G6: 750x1334@2x = 1500x2668, letterboxed */
++static const struct display_timing g6_iphone8_canvas_timing = {
++	.pixel_clock = 297000000,
++	.h_active = 1500,
++	.h_front_porch = 48,
++	.h_back_porch = 80,
++	.h_sync = 32,
++	.v_active = 2668,
++	.v_front_porch = 16,
++	.v_back_porch = 32,
++	.v_sync = 4,
++	.flags = DISPLAY_FLAGS_DE_ONLY | DISPLAY_FLAGS_DSC,
++};
++
+ #ifdef SWEET_G6
++static const struct display_mode g6_modes[] = {
++	{ &g6_display_timing, 60, kDisplayModeFlagsNative },
++	{ &g6_iphone8_canvas_timing, 60, kDisplayModeFlagsScaled },
++};
++#endif
++
+ static const struct display_mode sweet_modes[] = {
+ 	{ &display_timings[0], 60, kDisplayModeFlagsNative },
+ 	{ &display_timings[1], 60, kDisplayModeFlagsScaled },
+@@ -1234,6 +1251,18 @@ static bool
+ clcd_probe(IOService *provider)
+ {
+ 	DTEntry entry;
++#ifdef SWEET_G6
++	if (DTLookupEntry(gDeviceTree, "/arm-io/display0", &entry) != kSuccess &&
++	    DTLookupEntry(gDeviceTree, "/arm-io/mdp@70000", &entry) != kSuccess) {
++		return false;
++	}
++#else
+ 	if (DTLookupEntry(gDeviceTree, "/arm-io/display0", &entry) != kSuccess) {
+ 		return false;
+ 	}
++#endif
+
+ 	const char *compatible;
+ 	uint32_t size;
+@@ -1256,6 +1285,24 @@ static bool
+ clcd_probe(IOService *provider)
+ 		return false;
+ 	}
++
++#ifdef SWEET_G6
++	if (strcmp(compatible, "qcom,mdp5") == 0 || strcmp(compatible, "qcom,mdss") == 0) {
++		/* G6 MDP5 panel: extract timing from ADT panel node */
++		DTEntry panel_entry;
++		if (DTLookupEntry(entry, "panel", &panel_entry) == kSuccess) {
++			if (SecureDTGetProperty(panel_entry, "display-timing", (void const **)&val, &size) == kSuccess) {
++				memcpy(&g6_display_timing, val, MIN(size, sizeof(g6_display_timing)));
++			}
++			if (SecureDTGetProperty(panel_entry, "dsc-enabled", NULL, NULL) == kSuccess) {
++				g6_display_timing.flags |= DISPLAY_FLAGS_DSC;
++			}
++		}
++		return true;
++	}
++#endif
+ 	return true;
+ }
+
+@@ -1456,6 +1503,32 @@ static IOReturn
+ clcd_start(IOService *provider)
+ {
+ 	...
+
++#ifdef SWEET_G6
++	if (strcmp(compatible, "qcom,mdp5") == 0 || strcmp(compatible, "qcom,mdss") == 0) {
++		/* G6: Configure MDP5 + DSI for DSC panel */
++		vm_offset_t mdp_base = 0;
++		uint32_t mdp_size = 0;
++		if (gIOPlatform->getDeviceTreeEntry() &&
++		    DTLookupEntry(gIOPlatform->getDeviceTreeEntry(), "mdp@70000", &entry) == kSuccess) {
++			const uint64_t *reg = NULL;
++			if (SecureDTGetProperty(entry, "reg", (void const **)&reg, &size) == kSuccess && size >= 16) {
++				mdp_base = reg[0];
++				mdp_size = reg[1];
++			}
++		}
++		if (mdp_base && mdp_size) {
++			gMDPBase = (volatile uint32_t *)ml_io_map(mdp_base, mdp_size);
++			if (gMDPBase) {
++				mdp5_init(gMDPBase, &g6_display_timing);
++				dsi_init(gMDPBase + DSI_OFFSET, &g6_display_timing);
++			}
++		}
++		/* Canvas mode: 750x1334@2x centered on 1440x2880 */
++		gCanvasWidth = 1500;
++		gCanvasHeight = 2668;
++		gCanvasX = (1440 - 1500) / 2;  /* -30, clipped */
++		gCanvasY = (2880 - 2668) / 2;  /* 106 */
++		return kIOReturnSuccess;
++	}
++#endif
++
+ 	/* Existing Pixel 1 / sweet path */
+ 	...
+ }
+
+@@ -1620,6 +1693,45 @@ static IOReturn
+ clcd_set_display_mode(IOFramebuffer *framebuffer, IOIndex mode_index)
+ {
+ 	...
++
++#ifdef SWEET_G6
++	if (gIsG6) {
++		const struct display_mode *mode = &g6_modes[mode_index];
++		if (mode->flags & kDisplayModeFlagsScaled) {
++			/* Scaled: render iPhone 8 canvas @2x (1500x2668) */
++			gActiveTiming = mode->timing;
++			gCanvasWidth = 1500;
++			gCanvasHeight = 2668;
++			gCanvasX = (1440 - 1500) / 2;
++			gCanvasY = (2880 - 2668) / 2;
++			clcd_set_scaled_resolution(framebuffer, 750, 1334);
++			return kIOReturnSuccess;
++		} else {
++			/* Native: 1440x2880 */
++			gActiveTiming = mode->timing;
++			gCanvasWidth = 1440;
++			gCanvasHeight = 2880;
++			gCanvasX = 0;
++			gCanvasY = 0;
++			clcd_set_native_resolution(framebuffer, 1440, 2880);
++			return kIOReturnSuccess;
++		}
++	}
++#endif
++
+ 	/* Existing sweet path */
+ 	...
+ }
+
++/* G6-specific: MDP5 + DSI init for DSC panel */
++#ifdef SWEET_G6
++static void
++mdp5_init(volatile uint32_t *base, const struct display_timing *timing)
++{
++	/* MDP5_CTL_0: enable MDP, configure interface */
++	base[MDP5_CTL_0 / 4] = MDP5_CTL_0_ENABLE | MDP5_CTL_0_DSI_MODE;
++
++	/* MDP5_TIMING: program h/v totals */
++	uint32_t h_total = timing->h_active + timing->h_front_porch + timing->h_back_porch + timing->h_sync;
++	uint32_t v_total = timing->v_active + timing->v_front_porch + timing->v_back_porch + timing->v_sync;
++	base[MDP5_TIMING / 4] = (h_total << 16) | v_total;
++
++	/* MDP5_DSC_CTL: enable DSC, configure slice params */
++	if (timing->flags & DISPLAY_FLAGS_DSC) {
++		base[MDP5_DSC_CTL / 4] = MDP5_DSC_CTL_ENABLE | MDP5_DSC_CTL_SLICE_HEIGHT_16 |
++			((timing->h_active / 3) << MDP5_DSC_CTL_SLICE_WIDTH_SHIFT);
++	}
++
++	/* Layer mixer: single plane, RGB888 */
++	base[MDP5_LM_0_CTL / 4] = MDP5_LM_CTL_ENABLE | MDP5_LM_CTL_FORMAT_RGB888;
++	base[MDP5_LM_0_SIZE / 4] = (timing->h_active << 16) | timing->v_active;
++}
++
++static void
++dsi_init(volatile uint32_t *base, const struct display_timing *timing)
++{
++	/* DSI_PHY: reset and configure for 4-lane @ 1.5Gbps/lane */
++	base[DSI_PHY_CTL / 4] = DSI_PHY_CTL_RESET;
++	udelay(100);
++	base[DSI_PHY_CTL / 4] = DSI_PHY_CTL_4_LANE | DSI_PHY_CTL_1_5GBPS;
++
++	/* DSI_CTRL: video mode, RGB888, DSC */
++	base[DSI_CTRL / 4] = DSI_CTRL_VIDEO_MODE | DSI_CTRL_RGB888 | DSI_CTRL_DSC_EN;
++
++	/* DSI_TIMING: program from display_timing */
++	base[DSI_TIMING_H / 4] = (timing->h_sync << 24) | (timing->h_back_porch << 16) |
++		(timing->h_active << 8) | timing->h_front_porch;
++	base[DSI_TIMING_V / 4] = (timing->v_sync << 24) | (timing->v_back_porch << 16) |
++		(timing->v_active << 8) | timing->v_front_porch;
++
++	/* DSI_CMD_MODE: G6 panel is command-mode, needs TE trigger */
++	base[DSI_CMD_MODE / 4] = DSI_CMD_MODE_ENABLE | DSI_CMD_MODE_TE_RISING;
++}
++#endif
+diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/display/AppleCLCD.h
++++ b/drivers/display/AppleCLCD.h
+@@ -89,6 +89,14 @@ struct display_timing {
+ #define DISPLAY_FLAGS_DUAL_LINK  (1u << 1)
+ #define DISPLAY_FLAGS_YUV422     (1u << 2)
+ #define DISPLAY_FLAGS_DSC        (1u << 3)
++#define DISPLAY_FLAGS_CMD_MODE   (1u << 4)
++
++/* G6 MDP5 register offsets */
++#define MDP5_CTL_0          0x0000
++#define MDP5_TIMING         0x0004
++#define MDP5_DSC_CTL        0x0100
++#define MDP5_LM_0_CTL       0x0200
++#define MDP5_LM_0_SIZE      0x0204
++#define DSI_OFFSET          0x10000
++#define DSI_PHY_CTL         0x0000
++#define DSI_CTRL            0x0004
++#define DSI_TIMING_H        0x0010
++#define DSI_TIMING_V        0x0014
++#define DSI_CMD_MODE        0x0020
+
+ struct display_mode {
+ 	const struct display_timing *timing;
+@@ -156,6 +164,12 @@ extern volatile uint32_t *gCLCDBase;
+ extern uint32_t gCanvasWidth, gCanvasHeight;
+ extern int32_t gCanvasX, gCanvasY;
+
++#ifdef SWEET_G6
++extern bool gIsG6;
++extern volatile uint32_t *gMDPBase;
++extern const struct display_mode g6_modes[];
++extern const struct display_timing g6_display_timing;
++extern const struct display_timing g6_iphone8_canvas_timing;
++#endif
+
+ extern const struct display_mode sweet_modes[];

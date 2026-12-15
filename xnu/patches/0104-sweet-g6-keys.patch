@@ -1,0 +1,120 @@
+diff --git a/drivers/keys/AppleKeys.c b/drivers/keys/AppleKeys.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/drivers/keys/AppleKeys.c
++++ b/drivers/keys/AppleKeys.c
+@@ -42,6 +42,10 @@
+ #define SWEET_KEY_POWER_GPIO    118  /* GPIO 118: power key */
+ #define SWEET_KEY_VOL_UP_GPIO   119  /* GPIO 119: vol up */
+ #define SWEET_KEY_VOL_DOWN_GPIO 120  /* GPIO 120: vol down */
++#elif defined(SWEET_G6)
++/* LG G6 H873 key GPIOs (from g6.dts) */
++#define SWEET_KEY_POWER_GPIO    118  /* GPIO 118: power key (same as Pixel) */
++#define SWEET_KEY_VOL_UP_GPIO   119  /* GPIO 119: vol up (same as Pixel) */
++#define SWEET_KEY_VOL_DOWN_GPIO 120  /* GPIO 120: vol down (same as Pixel) */
+ #else
+ #define SWEET_KEY_POWER_GPIO    0
+ #define SWEET_KEY_VOL_UP_GPIO   0
+@@ -156,6 +160,18 @@ static bool
+ keys_probe(IOService *provider)
+ {
+ 	DTEntry entry;
++#ifdef SWEET_G6
++	/* G6: keys on gpio-keys node */
++	if (DTLookupEntry(gDeviceTree, "/gpio-keys", &entry) != kSuccess &&
++	    DTLookupEntry(gDeviceTree, "/keys", &entry) != kSuccess) {
++		return false;
++	}
++#else
+ 	if (DTLookupEntry(gDeviceTree, "/gpio-keys", &entry) != kSuccess) {
+ 		return false;
+ 	}
++#endif
+
+ 	const char *compatible;
+ 	if (SecureDTGetProperty(entry, "compatible", (void const **)&compatible, &size) != kSuccess) {
+@@ -234,6 +250,14 @@ static IOReturn
+ keys_start(IOService *provider)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: map GPIO to NX_KEY types */
++	gKeyMap[SWEET_KEY_POWER_GPIO]  = NX_POWER_KEY;
++	gKeyMap[SWEET_KEY_VOL_UP_GPIO]   = NX_VOLUP_KEY;
++	gKeyMap[SWEET_KEY_VOL_DOWN_GPIO] = NX_VOLDN_KEY;
++	/* G6 may have additional keys: camera, AI button */
++	DTEntry entry;
++	if (DTLookupEntry(gDeviceTree, "/gpio-keys", &entry) == kSuccess) {
++		keys_parse_gpio_keys(entry);
++	}
++#endif
+
+ 	/* Register interrupt handlers for each GPIO */
+ 	for (int i = 0; i < MAX_KEYS; i++) {
+@@ -312,6 +336,45 @@ static void
+ keys_handle_interrupt(int gpio)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: handle key combinations for recovery/DFU */
++	if (gpio == SWEET_KEY_POWER_GPIO) {
++		uint64_t now = mach_absolute_time();
++		if (gPowerKeyDownTime && (now - gPowerKeyDownTime > 3 * NSEC_PER_SEC)) {
++			/* Long press: trigger reboot */
++			PEHaltRestart(kPEHaltRestartReboot, NULL);
++		}
++	}
++	/* Vol Up + Vol Down + Power = recovery */
++	if (gKeyState[SWEET_KEY_VOL_UP_GPIO] && gKeyState[SWEET_KEY_VOL_DOWN_GPIO] &&
++	    gpio == SWEET_KEY_POWER_GPIO) {
++		PEHaltRestart(kPEHaltRestartRecovery, NULL);
++	}
++#endif
+ }
+
++#ifdef SWEET_G6
++static void
++keys_parse_gpio_keys(DTEntry entry)
++{
++	uint32_t count;
++	if (DTEntryCountChildren(entry, &count) != kSuccess) return;
++
++	for (uint32_t i = 0; i < count; i++) {
++		DTEntry child;
++		if (DTEntryChildAtIndex(entry, i, &child) != kSuccess) continue;
++
++		const char *label;
++		uint32_t gpio, linux_code;
++		if (SecureDTGetProperty(child, "label", (void const **)&label, NULL) != kSuccess) continue;
++		if (SecureDTGetProperty(child, "gpios", (void const **)&gpio, NULL) != kSuccess) continue;
++		if (SecureDTGetProperty(child, "linux,code", (void const **)&linux_code, NULL) != kSuccess) continue;
++
++		/* Map common Android key codes to NX_KEY types */
++		switch (linux_code) {
++		case 116: gKeyMap[gpio] = NX_POWER_KEY; break;       /* KEY_POWER */
++		case 115: gKeyMap[gpio] = NX_VOLUP_KEY; break;       /* KEY_VOLUMEUP */
++		case 114: gKeyMap[gpio] = NX_VOLDN_KEY; break;       /* KEY_VOLUMEDOWN */
++		case 217: gKeyMap[gpio] = NX_HOME_KEY; break;        /* KEY_HOME */
++		case 158: gKeyMap[gpio] = NX_BACK_KEY; break;        /* KEY_BACK */
++		case 139: gKeyMap[gpio] = NX_MENU_KEY; break;        /* KEY_MENU */
++		case 102: gKeyMap[gpio] = NX_HOME_KEY; break;        /* KEY_HOMEPAGE */
++		case 212: gKeyMap[gpio] = NX_BRIGHTUP_KEY; break;    /* KEY_BRIGHTNESSUP */
++		case 213: gKeyMap[gpio] = NX_BRIGHTDN_KEY; break;    /* KEY_BRIGHTNESSDOWN */
++		}
++	}
++}
++#endif
+diff --git a/drivers/keys/AppleKeys.h b/drivers/keys/AppleKeys.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/drivers/keys/AppleKeys.h
++++ b/drivers/keys/AppleKeys.h
+@@ -45,6 +45,10 @@
+ extern uint64_t gPowerKeyDownTime;
+ extern uint8_t gKeyState[MAX_KEYS];
+ extern NXEventType gKeyMap[MAX_KEYS];
++
++#ifdef SWEET_G6
++extern void keys_parse_gpio_keys(DTEntry entry);
++#endif
+
+ extern IOReturn keys_probe(IOService *provider);
+ extern IOReturn keys_start(IOService *provider);

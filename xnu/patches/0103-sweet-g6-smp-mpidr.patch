@@ -1,0 +1,80 @@
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -512,6 +512,18 @@ static uint64_t cpu_mpidr[4] = {
+ 	0x80000000,  /* CPU 0: cluster 0, core 0 - Gold */
+ 	0x80000100,  /* CPU 1: cluster 0, core 1 - Gold */
+ 	0x80000200,  /* CPU 2: cluster 1, core 0 - Silver */
+-	0x80000300,  /* CPU 3: cluster 1, core 1 - Silver */
++	0x80000300,  /* CPU 3: cluster 1, core 1 - Silver */
++#elif defined(SWEET_G6)
++	0x80000000,  /* CPU 0: cluster 0, core 0 - Gold (2.35 GHz) */
++	0x80000100,  /* CPU 1: cluster 0, core 1 - Gold (2.35 GHz) */
++	0x80000200,  /* CPU 2: cluster 1, core 0 - Silver (1.6 GHz) */
++	0x80000300,  /* CPU 3: cluster 1, core 1 - Silver (1.6 GHz) */
+ #else
+ 	0, 0, 0, 0
+ #endif
+@@ -528,6 +540,10 @@ static uint64_t cpu_mpidr[4] = {
+ 	* MPIDR format: Aff3:Aff2:Aff1:Aff0
+ 	* Gold cores: cluster 0 (Aff1=0), Silver cores: cluster 1 (Aff1=1)
+ 	*/
++#if defined(SWEET_G6)
++	/* G6: same MPIDR layout as Pixel 1 (Kryo 385 = Kryo 280 topology) */
++	#define SWEET_MPIDR_GOLD_AFF1  0
++	#define SWEET_MPIDR_SILVER_AFF1 1
++#elif defined(SWEET)
+ 	#define SWEET_MPIDR_GOLD_AFF1  0
+ 	#define SWEET_MPIDR_SILVER_AFF1 1
+ #else
+@@ -645,6 +661,10 @@ pe_cpu_init(void)
+ #elif defined(SWEET)
+ 	/* Pixel 1: 2x Gold (2.15 GHz) + 2x Silver (1.6 GHz) */
+ 	cpu_freq[0] = cpu_freq[1] = 2150000000;
++#elif defined(SWEET_G6)
++	/* LG G6: 2x Gold (2.35 GHz) + 2x Silver (1.6 GHz) */
++	cpu_freq[0] = cpu_freq[1] = 2350000000;
+ 	cpu_freq[2] = cpu_freq[3] = 1600000000;
+ #else
+ 	cpu_freq[0] = cpu_freq[1] = cpu_freq[2] = cpu_freq[3] = 0;
+diff --git a/pexpert/arm/pe_smp.c b/pexpert/arm/pe_smp.c
+index 9f8e7d6..a1b2c3d 100644
+--- a/pexpert/arm/pe_smp.c
++++ b/pexpert/arm/pe_smp.c
+@@ -178,6 +178,10 @@ static bool
+ cpu_is_secondary(uint64_t mpidr)
+ {
+ 	uint32_t aff1 = (mpidr >> 8) & 0xff;
++#if defined(SWEET_G6)
++	/* G6: same cluster layout as Pixel 1 */
++	return aff1 == SWEET_MPIDR_SILVER_AFF1 || (aff1 == SWEET_MPIDR_GOLD_AFF1 && ((mpidr & 0xff) != 0));
++#elif defined(SWEET)
+ 	return aff1 == SWEET_MPIDR_SILVER_AFF1 || (aff1 == SWEET_MPIDR_GOLD_AFF1 && ((mpidr & 0xff) != 0));
+ #else
+ 	return mpidr != cpu_mpidr[0];
+@@ -245,6 +249,10 @@ static void
+ cpu_bring_up(void)
+ {
+ 	for (int i = 1; i < max_cpus; i++) {
++#if defined(SWEET_G6)
++		/* G6: same bring-up sequence as Pixel 1 */
++		pe_cpu_start(cpu_mpidr[i], (vm_offset_t)cpu_secondary_start);
++#elif defined(SWEET)
+ 		pe_cpu_start(cpu_mpidr[i], (vm_offset_t)cpu_secondary_start);
+ #else
+ 		...
+@@ -312,6 +320,12 @@ static void
+ cpu_secondary_start(void)
+ {
+ 	...
++#if defined(SWEET_G6)
++	/* G6: same secondary init as Pixel 1 */
++	arm_init();
++	mmu_init_secondary();
++	pe_init_secondary();
++#elif defined(SWEET)
+ 	arm_init();
+ 	mmu_init_secondary();
+ 	pe_init_secondary();
+ #else

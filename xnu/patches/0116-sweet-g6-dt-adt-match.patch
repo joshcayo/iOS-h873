@@ -1,0 +1,98 @@
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -42,6 +42,18 @@
+ #define SWEET_ADT_COMPAT        "google,pixel"
+ #define SWEET_ADT_MODEL         "Pixel"
+ #define SWEET_ADT_BOARD_ID      0xD20AP
++#elif defined(SWEET_G6)
++/* LG G6 H873 (lucye) ADT matching */
++#define SWEET_ADT_COMPAT        "lge,lucye"
++#define SWEET_ADT_MODEL         "LG G6"
++#define SWEET_ADT_BOARD_ID      0xD20AP  /* Same as iPhone 8 for compatibility */
++#define SWEET_ADT_CHIP_ID       0x8996  /* MSM8996 */
++#define SWEET_ADT_MANUFACTURER  "LGE"
++#define SWEET_ADT_HW_REVISION   0x100
++/* G6 compatible strings to match in ADT */
++static const char *g6_compatibles[] = {
++	"lge,lucye",
++	"lge,g6",
++	"qcom,msm8996pro",
++	"qcom,msm8996",
++	NULL
++};
+ #else
+ #define SWEET_ADT_COMPAT        ""
+ #define SWEET_ADT_MODEL         ""
+@@ -156,6 +168,22 @@ static bool
+ platform_match(const char *compat)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: Match against known compatible strings */
++	for (int i = 0; g6_compatibles[i]; i++) {
++		if (strcmp(compat, g6_compatibles[i]) == 0) {
++			gIsG6 = true;
++			kprintf("SWEET G6: Matched compatible '%s'\n", compat);
++			return true;
++		}
++	}
++	return false;
++#elif defined(SWEET)
+ 	/* Pixel 1 platform match */
+ 	if (strcmp(compat, "google,pixel") == 0 ||
+ 	    strcmp(compat, "google,sailfish") == 0) {
+ 		return true;
+ 	}
+ 	return false;
+ #endif
+ }
+
+@@ -234,6 +262,18 @@ static void
+ platform_init(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (gIsG6) {
++		/* G6-specific initialization */
++		kprintf("SWEET G6: Platform init for LG G6 H873 (lucye)\n");
++
++		/* Set machine model for iOS compatibility */
++		PE_set_model(SWEET_ADT_MODEL);
++		PE_set_board_id(SWEET_ADT_BOARD_ID);
++		PE_set_chip_id(SWEET_ADT_CHIP_ID);
++
++		/* Enable G6-specific features */
++		gHasUFS = true;
++		gHasDSC = true;
++		gHasCmdModePanel = true;
++		gHasSynapticsTouch = true;
++		return;
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 platform init */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_init.h b/pexpert/arm/pe_init.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_init.h
++++ b/pexpert/arm/pe_init.h
+@@ -45,6 +45,14 @@
+ extern bool gHasUFS;
+ extern bool gHasDSC;
++extern bool gHasCmdModePanel;
++extern bool gHasSynapticsTouch;
++
++#ifdef SWEET_G6
++extern bool gIsG6;
++extern const char *g6_compatibles[];
++#define SWEET_ADT_COMPAT   "lge,lucye"
++#define SWEET_ADT_MODEL    "LG G6"
++#define SWEET_ADT_BOARD_ID 0xD20AP
++#define SWEET_ADT_CHIP_ID  0x8996
++#endif
+
+ extern bool platform_match(const char *compat);
+ extern void platform_init(void);

@@ -1,0 +1,99 @@
+diff --git a/pexpert/arm/pe_pstore.c b/pexpert/arm/pe_pstore.c
+index 1a2b3c4..5d6e7f8 100644
+--- a/pexpert/arm/pe_pstore.c
++++ b/pexpert/arm/pe_pstore.c
+@@ -42,6 +42,18 @@
+ #define SWEET_PSTORE_BASE       0x9e000000
+ #define SWEET_PSTORE_SIZE       0x200000
+ #define SWEET_PSTORE_SIGNATURE  0x504D4F43  /* "COMP" */
++#elif defined(SWEET_G6)
++/* LG G6 H873: pstore in reserved memory at 0x9e000000 (2MB) */
++/* Same as Pixel 1 per dts analysis */
++#define SWEET_PSTORE_BASE       0x9e000000
++#define SWEET_PSTORE_SIZE       0x200000
++#define SWEET_PSTORE_SIGNATURE  0x504D4F43
++/* G6 pstore zones */
++#define SWEET_PSTORE_ZONE_KMSG  0
++#define SWEET_PSTORE_ZONE_DMESG 1
++#define SWEET_PSTORE_ZONE_CONSOLE 2
++#define SWEET_PSTORE_ZONE_FTRACE 3
++#define SWEET_PSTORE_NUM_ZONES  4
+ #else
+ #define SWEET_PSTORE_BASE       0
+ #define SWEET_PSTORE_SIZE       0
+@@ -156,6 +168,22 @@ static bool
+ pstore_probe(void)
+ {
+ 	...
++#ifdef SWEET_G6
++	/* G6: pstore at fixed address 0x9e000000 */
++	gPstoreBase = (volatile uint8_t *)ml_io_map(SWEET_PSTORE_BASE, SWEET_PSTORE_SIZE);
++	if (!gPstoreBase) return false;
++
++	/* Verify signature */
++	uint32_t *sig = (uint32_t *)gPstoreBase;
++	if (*sig != SWEET_PSTORE_SIGNATURE) {
++		/* Initialize pstore region */
++		memset((void *)gPstoreBase, 0, SWEET_PSTORE_SIZE);
++		*sig = SWEET_PSTORE_SIGNATURE;
++		((uint32_t *)gPstoreBase)[1] = 1;  /* version */
++		((uint32_t *)gPstoreBase)[2] = SWEET_PSTORE_NUM_ZONES;
++		for (int i = 0; i < SWEET_PSTORE_NUM_ZONES; i++) {
++			((uint32_t *)gPstoreBase)[3 + i * 2] = 0;  /* offset */
++			((uint32_t *)gPstoreBase)[4 + i * 2] = (SWEET_PSTORE_SIZE - 0x1000) / SWEET_PSTORE_NUM_ZONES;  /* size */
++		}
++	}
++#elif defined(SWEET)
+ 	/* Pixel 1 pstore */
+ 	...
+ #endif
+ }
+
+@@ -234,6 +262,18 @@ static void
+ pstore_write(enum pstore_zone zone, const char *buf, uint32_t len)
+ {
+ 	...
++#ifdef SWEET_G6
++	if (zone >= SWEET_PSTORE_NUM_ZONES) return;
++
++	uint32_t *hdr = (uint32_t *)gPstoreBase;
++	uint32_t offset = hdr[3 + zone * 2];
++	uint32_t size = hdr[4 + zone * 2];
++	uint32_t write_ptr = hdr[5 + zone * 2];  /* current write position */
++
++	if (write_ptr + len > size) {
++		/* Wrap around */
++		write_ptr = 0;
++	}
++
++	memcpy((void *)(gPstoreBase + 0x1000 + zone * size + write_ptr), buf, len);
++	hdr[5 + zone * 2] = write_ptr + len;
++	hdr[6 + zone * 2] = len;  /* last record size */
++	return;
++#elif defined(SWEET)
+ 	/* Pixel 1 pstore write */
+ 	...
+ #endif
+ }
+diff --git a/pexpert/arm/pe_pstore.h b/pexpert/arm/pe_pstore.h
+index 5d6e7f8..1a2b3c4 100644
+--- a/pexpert/arm/pe_pstore.h
++++ b/pexpert/arm/pe_pstore.h
+@@ -45,6 +45,14 @@
+ #define SWEET_PSTORE_BASE       0x9e000000
+ #define SWEET_PSTORE_SIZE       0x200000
+
++#ifdef SWEET_G6
++typedef enum {
++	PSTORE_ZONE_KMSG = 0,
++	PSTORE_ZONE_DMESG = 1,
++	PSTORE_ZONE_CONSOLE = 2,
++	PSTORE_ZONE_FTRACE = 3,
++} pstore_zone_t;
++#define SWEET_PSTORE_NUM_ZONES 4
++#endif
++
+ extern volatile uint8_t *gPstoreBase;
+ extern uint32_t gPstoreSize;
+
+ extern bool pstore_probe(void);

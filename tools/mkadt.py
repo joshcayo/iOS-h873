@@ -2,8 +2,9 @@
 """Build the minimal Apple Device Tree that the SWEET xnu needs to boot.
 
 Only what the early boot path actually reads (see NOTES.md); every MMIO
-address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1]
+address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--pixel1] [--g6]
 --pixel1: Google Pixel 1 (sailfish, MSM8996) presented as an iPhone 8 instead.
+--g6: LG G6 H873 (lucye, MSM8996pro) presented as an iPhone 8 instead.
 """
 import hashlib, os, struct, sys
 
@@ -47,6 +48,20 @@ PIXEL1 = dict(
           (0x100, 1, 2150400000), (0x101, 1, 2150400000)],
 )
 
+# LG G6 H873 (lucye, MSM8996pro), from its live FDT (g6.dts).
+# Same SoC as Pixel 1 (Snapdragon 821), but 4GB RAM, 1440x2880 display, UFS storage.
+G6 = dict(
+    phys_base=0x80000000, mem_size=0x80000000 + 0x100000000 + 0x7e4c0000,  # 4GB from g6.dts memory node
+    gicd=0x9bc0000, gicr=0x9c00000, gicr_stride=0x40000,  # IDENTICAL to Pixel 1
+    vtimer=27,  # standard PPI numbering
+    fb=0xc0000000, fb_size=0x4000000, fb_w=1440, fb_h=2880, fb_bpp=24,  # estimate; DSC compressed
+    fb_kickoff=0x90201c,  # command-mode panel kickoff (same MDP CTL0)
+    ufs=0x7464900, ufs_size=0x5000,  # sdhci@7464900 from g6.dts
+    # MPIDR, cluster, max clock: 2 x 1.6 GHz (CBF) + 2 x 2.35 GHz (perf) Kryo
+    cpus=[(0x0, 0, 1593600000), (0x1, 0, 1593600000),
+          (0x100, 1, 2350000000), (0x101, 1, 2350000000)],
+)
+
 BOOT_MANIFEST_HASH = hashlib.sha384(b'sweet boot manifest').digest()
 
 # The iOS userland is the iPhone X (iPhone10,3 / D22AP) IPSW. MobileGestalt
@@ -85,13 +100,16 @@ def node(name, props=(), children=()):
     return n
 
 
-def build(seed=None, qemu=False, highmem=False, pixel1=False):
+def build(seed=None, qemu=False, highmem=False, pixel1=False, g6=False):
     """qemu=True: same tree, but with QEMU virt's GIC addresses and CNTFRQ (tools/qemu-sweet.py)."""
     phys_base, mem_size = (HIGH_PHYS_BASE, HIGH_MEM_SIZE) if highmem else (PHYS_BASE, MEM_SIZE)
     gicd, gicr, timebase = (QEMU_GICD, QEMU_GICR, QEMU_TIMEBASE) if qemu else (GICD, GICR, TIMEBASE)
     vtimer = QEMU_VTIMER_INTID if qemu else VTIMER_INTID
     if pixel1:
         P = PIXEL1
+        phys_base, mem_size, gicd, gicr, vtimer = P['phys_base'], P['mem_size'], P['gicd'], P['gicr'], P['vtimer']
+    if g6:
+        P = G6
         phys_base, mem_size, gicd, gicr, vtimer = P['phys_base'], P['mem_size'], P['gicd'], P['gicr'], P['vtimer']
     seed = seed if seed is not None else os.urandom(64)
     phandle = iter(range(1, 1000))
@@ -116,7 +134,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
         # from /chosen, the pixel size from IOMobileFramebuffer. Scale 0 makes
         # SpringBoard's FBSDisplayMode "infxinf@0x" invalid. 1080x2400 @3x =
         # 360x800 points (like iPhone X class devices); iPhone 8: 750x1334 @2x.
-        ('display-scale', u32(2 if pixel1 else 3)),
+        ('display-scale', u32(2 if (pixel1 or g6) else 3)),
         # XNU derives IOPlatformUUID (gethostuuid) from these on arm; without
         # them CFPreferences cannot use kCFPreferencesCurrentHost (no ByHost
         # files), so e.g. DataMigration never records LastSystemVersion and
@@ -195,6 +213,27 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ('peripheral-frequency', u32(timebase)),
             ('fixed-frequency', u32(timebase)),
         ]))
+    # LG G6: 2 + 2 Kryo (same MPIDRs as Pixel 1, different clocks) as one SMP cluster.
+    for core, (mpidr, cluster, hz) in enumerate(G6['cpus'] if g6 else []):
+        cpu_nodes.append(node(f'cpu{core}', [
+            ph(),
+            ('device_type', cstr('cpu')),
+            ('compatible', cstr('qcom,kryo') + cstr('ARM,v8')),
+            ('reg', u32(mpidr)),
+            ('cpu-id', u32(core)),
+            ('cluster-id', u32(0)),
+            ('cluster-type', u32(0)),
+            ('die-cluster-id', u32(0)),
+            ('cluster-core-id', u32(core)),
+            ('l2-cache-id', u32(cluster)),  # one L2 per pair
+            ('state', cstr('running' if core == 0 else 'stopped')),
+            ('timebase-frequency', u32(timebase)),
+            ('clock-frequency', u32(hz)),
+            ('bus-frequency', u32(100000000)),
+            ('memory-frequency', u32(1866000000)),
+            ('peripheral-frequency', u32(timebase)),
+            ('fixed-frequency', u32(timebase)),
+        ]))
     cpus = node('cpus', [ph(), ('#address-cells', u32(1)),
                          ('#size-cells', u32(0))], cpu_nodes)
 
@@ -204,7 +243,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
         ('interrupt-controller', b''),
         ('virtual-timer-intid', u32(vtimer)),
         ('reg', u64(gicd - SOC_BASE, GICD_SIZE, gicr - SOC_BASE, GICR_SIZE)),
-    ] + ([('redistributor-stride', u32(PIXEL1['gicr_stride']))] if pixel1 else []))
+    ] + ([('redistributor-stride', u32(PIXEL1['gicr_stride']))] if (pixel1 or g6) else []))
     arm_io = node('arm-io', [
         ph(),
         ('device_type', cstr('sweet-io')),
@@ -225,8 +264,8 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ph(),
             ('device_type', cstr('display-subsystem')),
             ('compatible', cstr('sweet,display')),
-            ('canvas-width', u32(750 if pixel1 else 1125)),
-            ('canvas-height', u32(1334 if pixel1 else 2436)),
+            ('canvas-width', u32(750 if (pixel1 or g6) else 1125)),
+            ('canvas-height', u32(1334 if (pixel1 or g6) else 2436)),
         ])] + ([
         # Wi-Fi (bsd/dev/sailfish_wlan.c, QCA6174 on PCIe): launchd starts
         # wifid only if the tree has a node named wlan; SailfishWLAN (the
@@ -235,7 +274,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             ph(),
             ('device_type', cstr('wlan')),
             ('compatible', cstr('wlan-pcie,sailfish')),
-        ])] if pixel1 else []))
+        ])] if (pixel1 or g6) else []))
 
     fbcon = node('sweet-fbcon', [
         ph(),
@@ -256,12 +295,24 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
             # write 1 here after drawing: the panel only refreshes on request
             ('kickoff-reg', u64(P['fb_kickoff'])),
         ])
+    if g6:
+        P = G6
+        fbcon = node('sweet-fbcon', [
+            ph(),
+            ('reg', u64(P['fb'], P['fb_size'])),
+            ('width', u32(P['fb_w'])),
+            ('height', u32(P['fb_h'])),
+            ('stride', u32(P['fb_w'] * P['fb_bpp'] // 8)),
+            ('bits-per-pixel', u32(P['fb_bpp'])),
+            # write 1 here after drawing: the panel only refreshes on request
+            ('kickoff-reg', u64(P['fb_kickoff'])),
+        ])
 
     # bsd/dev/sweet_ufs.c: the UFS host ABL leaves running (absolute physical reg).
     ufs = node('sweet-ufs', [
         ph(),
         ('compatible', cstr('qcom,ufshc')),
-        ('reg', u64(PIXEL1['ufs'], PIXEL1['ufs_size']) if pixel1 else u64(UFS, UFS_SIZE)),
+        ('reg', u64(PIXEL1['ufs'], PIXEL1['ufs_size']) if pixel1 else (u64(G6['ufs'], G6['ufs_size']) if g6 else u64(UFS, UFS_SIZE))),
     ])
 
     # pmap_compute_max_asids requires the node even when no overrides are set.
@@ -275,13 +326,13 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     buttons = node('buttons', [
         ph(),
         ('button-names', cstr('volup') + cstr('voldown') + cstr('hold')),
-        ('home-button-type', u32(1 if pixel1 else 2)),  # iPhone 8: Home button
+        ('home-button-type', u32(1 if (pixel1 or g6) else 2)),  # iPhone 8 / LG G6: Home button
         ('opposed-power-vol-buttons', u32(1)),
     ])
 
-    product_props = d22ap_product(D20AP_ADT if pixel1 else D22AP_ADT)
-    if pixel1 and product_props:
-        # The Pixel panel is sRGB, and with "P3" iOS picks deep-color snapshot
+    product_props = d22ap_product(D20AP_ADT if (pixel1 or g6) else D22AP_ADT)
+    if (pixel1 or g6) and product_props:
+        # The Pixel/G6 panel is sRGB, and with "P3" iOS picks deep-color snapshot
         # surfaces (MaterialKit b3a8, CA w30r) that CoreAnimation's CPU renderer
         # cannot draw into: the dock / App Library backgrounds stayed white.
         product_props = [(k, cstr('sRGB') if k in ('artwork-display-gamut', 'display-gamut') else v)
@@ -292,10 +343,15 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
     # hw.model/hw.target (D22AP), model is hw.machine/hw.product
     # (iPhone10,3). 'xiaomi,sweet' stays for SweetPlatformExpert matching.
     # Pixel 1 keeps 'xiaomi,sweet' for the same kernel matching (one platform expert).
-    ident = (('D20AP', 'iPhone10,1', 'D20', 'google,sailfish', 'qcom,msm8996') if pixel1 else
-             ('D22AP', 'iPhone10,3', 'D22', 'xiaomi,sweet', 'qcom,sm7150'))
+    # LG G6 also uses iPhone 8 (D20AP) userland with lge,lucye compatible.
+    if g6:
+        ident = ('D20AP', 'iPhone10,1', 'D20', 'lge,lucye', 'qcom,msm8996')
+    elif pixel1:
+        ident = ('D20AP', 'iPhone10,1', 'D20', 'google,sailfish', 'qcom,msm8996')
+    else:
+        ident = ('D22AP', 'iPhone10,3', 'D22', 'xiaomi,sweet', 'qcom,sm7150')
     compat = cstr(ident[0]) + cstr(ident[1]) + cstr('xiaomi,sweet')
-    if pixel1:
+    if pixel1 or g6:
         compat += cstr(ident[3])
     return node('device-tree', [
         ph(),
@@ -310,7 +366,7 @@ def build(seed=None, qemu=False, highmem=False, pixel1=False):
 
 
 if __name__ == '__main__':
-    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv, pixel1='--pixel1' in sys.argv)
+    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv, pixel1='--pixel1' in sys.argv, g6='--g6' in sys.argv)
     blob = adt.serialize(root)
     open(sys.argv[1], 'wb').write(blob)
     if '--dump' in sys.argv:

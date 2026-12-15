@@ -6,6 +6,11 @@
 #define FB_W		1080
 #define FB_H		1920
 #define FB_BPP		3		/* RGB888, YSTRIDE 0xca8 */
+#elif defined(G6)
+#define FB_BASE		0xc0001000UL	/* cont_splash_mem (same region as Pixel 1, from ramoops@c0000000) */
+#define FB_W		1440
+#define FB_H		2880
+#define FB_BPP		3		/* RGB888, DSC compressed panel */
 #else
 #define FB_BASE		0x9c000000UL	/* reserved-memory cont_splash_region */
 #define FB_W		1080
