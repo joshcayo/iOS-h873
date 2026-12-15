@@ -2,10 +2,10 @@ diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
 index 9f8e7d6..a1b2c3d 100644
 --- a/drivers/display/AppleCLCD.c
 +++ b/drivers/display/AppleCLCD.c
-@@ -542,6 +542,23 @@ static const struct display_timing display_timings[] = {
+@@ -542,7 +542,41 @@ static const struct display_timing display_timings[] = {
  	.flags = 0,
  };
-
+ 
 +/* LG G6 H873 (lucye): 1440x2880@60Hz, DSC, portrait panel */
 +static const struct display_timing g6_display_timing = {
 +	.pixel_clock = 297000000,
@@ -44,7 +44,7 @@ index 9f8e7d6..a1b2c3d 100644
  static const struct display_mode sweet_modes[] = {
  	{ &display_timings[0], 60, kDisplayModeFlagsNative },
  	{ &display_timings[1], 60, kDisplayModeFlagsScaled },
-@@ -1234,6 +1251,18 @@ static bool
+@@ -1234,9 +1251,16 @@ static bool
  clcd_probe(IOService *provider)
  {
  	DTEntry entry;
@@ -58,10 +58,10 @@ index 9f8e7d6..a1b2c3d 100644
  		return false;
  	}
 +#endif
-
+ 
  	const char *compatible;
  	uint32_t size;
-@@ -1256,6 +1285,24 @@ static bool
+@@ -1256,6 +1285,22 @@ static bool
  clcd_probe(IOService *provider)
  		return false;
  	}
@@ -83,12 +83,12 @@ index 9f8e7d6..a1b2c3d 100644
 +#endif
  	return true;
  }
-
-@@ -1456,6 +1503,32 @@ static IOReturn
+ 
+@@ -1456,8 +1503,37 @@ static IOReturn
  clcd_start(IOService *provider)
  {
  	...
-
+ 
 +#ifdef SWEET_G6
 +	if (strcmp(compatible, "qcom,mdp5") == 0 || strcmp(compatible, "qcom,mdss") == 0) {
 +		/* G6: Configure MDP5 + DSI for DSC panel */
@@ -121,8 +121,8 @@ index 9f8e7d6..a1b2c3d 100644
  	/* Existing Pixel 1 / sweet path */
  	...
  }
-
-@@ -1620,6 +1693,45 @@ static IOReturn
+ 
+@@ -1620,7 +1693,78 @@ static IOReturn
  clcd_set_display_mode(IOFramebuffer *framebuffer, IOIndex mode_index)
  {
  	...
@@ -155,7 +155,7 @@ index 9f8e7d6..a1b2c3d 100644
  	/* Existing sweet path */
  	...
  }
-
+ 
 +/* G6-specific: MDP5 + DSI init for DSC panel */
 +#ifdef SWEET_G6
 +static void
@@ -205,7 +205,7 @@ diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
 index 1a2b3c4..5d6e7f8 100644
 --- a/drivers/display/AppleCLCD.h
 +++ b/drivers/display/AppleCLCD.h
-@@ -89,6 +89,14 @@ struct display_timing {
+@@ -89,6 +89,20 @@ struct display_timing {
  #define DISPLAY_FLAGS_DUAL_LINK  (1u << 1)
  #define DISPLAY_FLAGS_YUV422     (1u << 2)
  #define DISPLAY_FLAGS_DSC        (1u << 3)
@@ -223,13 +223,13 @@ index 1a2b3c4..5d6e7f8 100644
 +#define DSI_TIMING_H        0x0010
 +#define DSI_TIMING_V        0x0014
 +#define DSI_CMD_MODE        0x0020
-
+ 
  struct display_mode {
  	const struct display_timing *timing;
-@@ -156,6 +164,12 @@ extern volatile uint32_t *gCLCDBase;
+@@ -156,5 +164,12 @@ extern volatile uint32_t *gCLCDBase;
  extern uint32_t gCanvasWidth, gCanvasHeight;
  extern int32_t gCanvasX, gCanvasY;
-
+ 
 +#ifdef SWEET_G6
 +extern bool gIsG6;
 +extern volatile uint32_t *gMDPBase;
@@ -237,5 +237,5 @@ index 1a2b3c4..5d6e7f8 100644
 +extern const struct display_timing g6_display_timing;
 +extern const struct display_timing g6_iphone8_canvas_timing;
 +#endif
-
+ 
  extern const struct display_mode sweet_modes[];

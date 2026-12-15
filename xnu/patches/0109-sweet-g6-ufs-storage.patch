@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_ufs.c b/pexpert/arm/pe_ufs.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_ufs.c
 +++ b/pexpert/arm/pe_ufs.c
-@@ -42,6 +42,18 @@
+@@ -42,6 +42,15 @@
  #define SWEET_UFS_BASE          0x7464000
  #define SWEET_UFS_IRQ           116
  #define SWEET_UFS_MAX_LUNS      8
@@ -31,7 +31,7 @@ index 1a2b3c4..5d6e7f8 100644
  	/* Pixel 1: UFS at 0x7464000 */
  	gUfsBase = (volatile uint32_t *)ml_io_map(SWEET_UFS_BASE, 0x1000);
  	if (!gUfsBase) return false;
-@@ -234,6 +252,18 @@ static IOReturn
+@@ -234,8 +252,21 @@ static IOReturn
  ufs_init(void)
  {
  	...
@@ -52,8 +52,8 @@ index 1a2b3c4..5d6e7f8 100644
  	...
  #endif
  }
-
-@@ -312,6 +342,45 @@ static bool
+ 
+@@ -312,7 +342,41 @@ static bool
  ufs_query_device(void)
  {
  	...
@@ -99,7 +99,7 @@ diff --git a/pexpert/arm/pe_ufs.h b/pexpert/arm/pe_ufs.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_ufs.h
 +++ b/pexpert/arm/pe_ufs.h
-@@ -45,6 +45,12 @@
+@@ -45,7 +45,14 @@
  extern volatile uint32_t *gUfsBase;
  extern uint32_t gUfsIrq;
  extern uint32_t gUfsBlockSize;
@@ -110,7 +110,7 @@ index 5d6e7f8..1a2b3c4 100644
 +extern uint16_t SWEET_UFS_PRODUCT;
 +extern uint16_t SWEET_UFS_FW_VERSION;
 +#endif
-
+ 
  extern bool ufs_probe(void);
  extern IOReturn ufs_init(void);
  extern IOReturn ufs_read(uint64_t lba, uint32_t blocks, void *buf);

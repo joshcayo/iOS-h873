@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_perf.c
 +++ b/pexpert/arm/pe_perf.c
-@@ -42,6 +42,23 @@
+@@ -42,6 +42,21 @@
  #define SWEET_GOLD_PLL_BASE     0x111000
  #define SWEET_SILVER_PLL_BASE   0x112000
  #define SWEET_GOLD_PLL_MODE     0x111004
@@ -47,7 +47,7 @@ index 1a2b3c4..5d6e7f8 100644
  	/* Pixel 1: GCC at 0x1800000, PLL at 0x111000/0x112000 */
  	volatile uint32_t *mode_reg = (volatile uint32_t *)(0x1800000 + pll_mode);
  	volatile uint32_t *l_val_reg = (volatile uint32_t *)(0x1800000 + pll_base + 0x08);
-@@ -234,6 +267,18 @@ static void
+@@ -234,6 +267,20 @@ static void
  sweet_perf_init(void)
  {
  	...
@@ -68,7 +68,7 @@ index 1a2b3c4..5d6e7f8 100644
  	/* Pixel 1: Map GCC at 0x1800000 */
  	vm_offset_t gcc_phys = 0x1800000;
  	uint32_t gcc_size = 0x200000;
-@@ -312,6 +357,22 @@ static IOReturn
+@@ -312,6 +357,19 @@ static IOReturn
  sweet_perf_set_frequency(uint64_t freq, uint32_t cluster)
  {
  	...
@@ -88,7 +88,7 @@ index 1a2b3c4..5d6e7f8 100644
  	if (cluster == 0) {
  		return sweet_write_pll(SWEET_GOLD_PLL_BASE, SWEET_GOLD_PLL_MODE,
  		                       SWEET_GOLD_PLL_L_VAL, SWEET_GOLD_PLL_ALPHA,
-@@ -389,6 +450,45 @@ static IOReturn
+@@ -389,8 +450,47 @@ static IOReturn
  sweet_write_pll(uint32_t pll_base, uint32_t pll_mode, uint32_t l_val_off,
                  uint32_t alpha_off, uint32_t user_ctl_off, uint64_t freq)
  {

@@ -2,7 +2,7 @@ diff --git a/drivers/keys/AppleKeys.c b/drivers/keys/AppleKeys.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/drivers/keys/AppleKeys.c
 +++ b/drivers/keys/AppleKeys.c
-@@ -42,6 +42,10 @@
+@@ -42,6 +42,11 @@
  #define SWEET_KEY_POWER_GPIO    118  /* GPIO 118: power key */
  #define SWEET_KEY_VOL_UP_GPIO   119  /* GPIO 119: vol up */
  #define SWEET_KEY_VOL_DOWN_GPIO 120  /* GPIO 120: vol down */
@@ -14,7 +14,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_KEY_POWER_GPIO    0
  #define SWEET_KEY_VOL_UP_GPIO   0
-@@ -156,6 +160,18 @@ static bool
+@@ -156,9 +160,17 @@ static bool
  keys_probe(IOService *provider)
  {
  	DTEntry entry;
@@ -29,10 +29,10 @@ index 1a2b3c4..5d6e7f8 100644
  		return false;
  	}
 +#endif
-
+ 
  	const char *compatible;
  	if (SecureDTGetProperty(entry, "compatible", (void const **)&compatible, &size) != kSuccess) {
-@@ -234,6 +250,14 @@ static IOReturn
+@@ -234,6 +250,17 @@ static IOReturn
  keys_start(IOService *provider)
  {
  	...
@@ -47,10 +47,10 @@ index 1a2b3c4..5d6e7f8 100644
 +		keys_parse_gpio_keys(entry);
 +	}
 +#endif
-
+ 
  	/* Register interrupt handlers for each GPIO */
  	for (int i = 0; i < MAX_KEYS; i++) {
-@@ -312,6 +336,45 @@ static void
+@@ -312,5 +336,52 @@ static void
  keys_handle_interrupt(int gpio)
  {
  	...
@@ -70,7 +70,7 @@ index 1a2b3c4..5d6e7f8 100644
 +	}
 +#endif
  }
-
+ 
 +#ifdef SWEET_G6
 +static void
 +keys_parse_gpio_keys(DTEntry entry)
@@ -115,6 +115,6 @@ index 5d6e7f8..1a2b3c4 100644
 +#ifdef SWEET_G6
 +extern void keys_parse_gpio_keys(DTEntry entry);
 +#endif
-
+ 
  extern IOReturn keys_probe(IOService *provider);
  extern IOReturn keys_start(IOService *provider);

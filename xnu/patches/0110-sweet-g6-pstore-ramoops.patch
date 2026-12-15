@@ -21,7 +21,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_PSTORE_BASE       0
  #define SWEET_PSTORE_SIZE       0
-@@ -156,6 +168,22 @@ static bool
+@@ -156,8 +168,27 @@ static bool
  pstore_probe(void)
  {
  	...
@@ -48,8 +48,8 @@ index 1a2b3c4..5d6e7f8 100644
  	...
  #endif
  }
-
-@@ -234,6 +262,18 @@ static void
+ 
+@@ -234,7 +262,25 @@ static void
  pstore_write(enum pstore_zone zone, const char *buf, uint32_t len)
  {
  	...
@@ -79,10 +79,10 @@ diff --git a/pexpert/arm/pe_pstore.h b/pexpert/arm/pe_pstore.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_pstore.h
 +++ b/pexpert/arm/pe_pstore.h
-@@ -45,6 +45,14 @@
+@@ -45,7 +45,17 @@
  #define SWEET_PSTORE_BASE       0x9e000000
  #define SWEET_PSTORE_SIZE       0x200000
-
+ 
 +#ifdef SWEET_G6
 +typedef enum {
 +	PSTORE_ZONE_KMSG = 0,
@@ -95,5 +95,5 @@ index 5d6e7f8..1a2b3c4 100644
 +
  extern volatile uint8_t *gPstoreBase;
  extern uint32_t gPstoreSize;
-
+ 
  extern bool pstore_probe(void);

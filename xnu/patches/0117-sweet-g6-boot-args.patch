@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_bootargs.c b/pexpert/arm/pe_bootargs.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_bootargs.c
 +++ b/pexpert/arm/pe_bootargs.c
-@@ -42,6 +42,18 @@
+@@ -42,5 +42,18 @@
  #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
  #define SWEET_BOOTARGS_SERIAL   "console=serial"
 +#elif defined(SWEET_G6)
@@ -21,7 +21,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
  #define SWEET_BOOTARGS_SERIAL   "console=serial"
-@@ -156,6 +168,22 @@ static const char *
+@@ -156,6 +168,11 @@ static const char *
  boot_args_get_default(void)
  {
  	...
@@ -33,7 +33,7 @@ index 1a2b3c4..5d6e7f8 100644
  	return SWEET_BOOTARGS_DEFAULT;
  #else
  	return "";
-@@ -234,6 +262,18 @@ static void
+@@ -234,7 +262,24 @@ static void
  boot_args_parse(const char *cmdline)
  {
  	...
@@ -62,10 +62,10 @@ diff --git a/pexpert/arm/pe_bootargs.h b/pexpert/arm/pe_bootargs.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_bootargs.h
 +++ b/pexpert/arm/pe_bootargs.h
-@@ -45,6 +45,12 @@
+@@ -45,6 +45,13 @@
  #define SWEET_BOOTARGS_DEFAULT  "rd=md0 debug=0x144 -v"
  #define SWEET_BOOTARGS_SERIAL   "console=serial"
-
+ 
 +#ifdef SWEET_G6
 +extern int gG6DisplayMode;
 +extern int gRootDevice;

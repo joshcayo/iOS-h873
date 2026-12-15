@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_perf.c
 +++ b/pexpert/arm/pe_perf.c
-@@ -450,6 +450,32 @@ sweet_write_pll(uint32_t pll_base, uint32_t pll_mode, uint32_t l_val_off,
+@@ -450,3 +450,65 @@ sweet_write_pll(uint32_t pll_base, uint32_t pll_mode, uint32_t l_val_off,
  	...
  #endif
  }
@@ -72,10 +72,10 @@ diff --git a/pexpert/arm/pe_perf.h b/pexpert/arm/pe_perf.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_perf.h
 +++ b/pexpert/arm/pe_perf.h
-@@ -45,6 +45,10 @@
+@@ -45,6 +45,12 @@
  extern uint64_t gGoldFreq, gSilverFreq;
  extern volatile uint32_t *gGCCBase;
-
+ 
 +#ifdef SWEET_G6
 +extern uint64_t gCbfFreq;
 +extern uint64_t sweet_read_cbf_pll(void);

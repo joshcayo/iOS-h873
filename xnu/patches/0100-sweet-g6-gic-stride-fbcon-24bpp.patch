@@ -12,12 +12,12 @@ index 6089db9..bd8432c 100644
 +#else
 +#define GICR_STRIDE GICR_PE_SIZE
  #endif
-
+ 
  static vm_offset_t gicd_base;
 @@ -56,7 +61,7 @@ find_gicr_pe_base()
  	// We only care about aff1 and aff0
  	uint32_t phys_id = __builtin_arm_rsr64("MPIDR_EL1") & (MPIDR_AFF1_MASK | MPIDR_AFF0_MASK);
-
+ 
 -for (vm_offset_t offset = 0; offset < gicr_size; offset += GICR_PE_SIZE) {
 +for (vm_offset_t offset = 0; offset < gicr_size; offset += GICR_STRIDE) {
  	vm_offset_t gicr_pe_base = gicr_base + offset;
@@ -38,7 +38,7 @@ index 6089db9..bd8432c 100644
 +		}
 +		kprintf("SWEET GIC: redistributor stride 0x%x\n", sweet_gicr_stride);
  #endif
-
+ 
  	vm_offset_t soc_base_phys = pe_arm_get_soc_base_phys();
 diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
 index 19f27cd..225d2d4 100644
@@ -47,7 +47,7 @@ index 19f27cd..225d2d4 100644
 @@ -717,17 +717,31 @@ extern unsigned char iso_font[256 * 16];
  #define FBCON_FG        0xffffffffu
  #define FBCON_BG        0xff000000u
-
+ 
 -static volatile uint32_t *fbcon_base;
 -static uint32_t fbcon_width, fbcon_height, fbcon_stride;
 +static volatile uint8_t *fbcon_base;
@@ -68,7 +68,7 @@ index 19f27cd..225d2d4 100644
 +	}
 +}
  static uint32_t fbcon_cols, fbcon_rows, fbcon_col, fbcon_row;
-
+ 
  static void
  fbcon_clear_row(uint32_t row)
  {
@@ -90,7 +90,7 @@ index 19f27cd..225d2d4 100644
 +		*fbcon_kickoff = 1;
 +	}
  }
-
+ 
  static void
 @@ -776,11 +795,11 @@ fbcon_transmit_data(uint8_t c)
  	uint32_t x0 = fbcon_col * 8 * FBCON_SCALE, y0 = fbcon_row * 16 * FBCON_SCALE;

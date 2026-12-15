@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_rtc.c b/pexpert/arm/pe_rtc.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_rtc.c
 +++ b/pexpert/arm/pe_rtc.c
-@@ -42,6 +42,12 @@
+@@ -42,5 +42,10 @@
  #define SWEET_RTC_BASE            0x1400000
  #define SWEET_RTC_WAIT_TIMEOUT_MS 5000
 +#elif defined(SWEET_G6)
@@ -13,7 +13,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_RTC_BASE            0
  #define SWEET_RTC_WAIT_TIMEOUT_MS 0
-@@ -156,6 +162,18 @@ static bool
+@@ -156,8 +162,14 @@ static bool
  rtc_probe(void)
  {
  	...
@@ -27,8 +27,8 @@ index 1a2b3c4..5d6e7f8 100644
  	...
  #endif
  }
-
-@@ -234,6 +252,18 @@ uint32_t
+ 
+@@ -234,12 +252,20 @@ uint32_t
  rtc_read_time(void)
  {
  	...

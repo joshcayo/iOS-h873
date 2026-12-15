@@ -2,7 +2,7 @@ diff --git a/drivers/touch/AppleTouch.c b/drivers/touch/AppleTouch.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/drivers/touch/AppleTouch.c
 +++ b/drivers/touch/AppleTouch.c
-@@ -42,6 +42,18 @@
+@@ -42,6 +42,23 @@
  #define SWEET_TOUCH_I2C_ADDR    0x48  /* Goodix GT911 */
  #define SWEET_TOUCH_IRQ_GPIO    121
  #define SWEET_TOUCH_RESET_GPIO  122
@@ -26,7 +26,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_TOUCH_I2C_ADDR    0
  #define SWEET_TOUCH_IRQ_GPIO    0
-@@ -156,6 +168,22 @@ static bool
+@@ -156,10 +168,19 @@ static bool
  touch_probe(IOService *provider)
  {
  	DTEntry entry;
@@ -43,10 +43,10 @@ index 1a2b3c4..5d6e7f8 100644
  		return false;
  	}
 +#endif
-
+ 
  	const char *compatible;
  	if (SecureDTGetProperty(entry, "compatible", (void const **)&compatible, &size) != kSuccess) {
-@@ -189,6 +217,18 @@ static bool
+@@ -189,6 +217,15 @@ static bool
  touch_probe(IOService *provider)
  		return false;
  	}
@@ -61,8 +61,8 @@ index 1a2b3c4..5d6e7f8 100644
 +#endif
  	return true;
  }
-
-@@ -234,6 +274,18 @@ static IOReturn
+ 
+@@ -234,5 +274,33 @@ static IOReturn
  touch_start(IOService *provider)
  {
  	...
@@ -95,8 +95,8 @@ index 1a2b3c4..5d6e7f8 100644
 +	}
 +#endif
  }
-
-@@ -312,6 +364,125 @@ static void
+ 
+@@ -312,4 +364,172 @@ static void
  touch_irq_handler(void *arg)
  {
  	...
@@ -273,7 +273,7 @@ diff --git a/drivers/touch/AppleTouch.h b/drivers/touch/AppleTouch.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/drivers/touch/AppleTouch.h
 +++ b/drivers/touch/AppleTouch.h
-@@ -45,6 +45,14 @@
+@@ -45,5 +45,15 @@
  #define TOUCH_TYPE_GOODIX   1
  #define TOUCH_TYPE_FOCALTECH 2
 +#define TOUCH_TYPE_RMI4     3
@@ -289,7 +289,7 @@ index 5d6e7f8..1a2b3c4 100644
  extern int gTouchType;
  extern uint32_t gTouchMaxX, gTouchMaxY;
  extern uint32_t gTouchNumFingers;
-@@ -56,6 +64,12 @@ extern struct touch_state {
+@@ -56,6 +64,11 @@ extern struct touch_state {
  	bool active;
  	uint16_t x, y, pressure;
  } gTouchState[MAX_TOUCHES];
@@ -298,6 +298,6 @@ index 5d6e7f8..1a2b3c4 100644
 +extern int gTouchI2CBus;
 +extern int gTouchI2CAddr;
 +#endif
-
+ 
  extern IOReturn touch_probe(IOService *provider);
  extern IOReturn touch_start(IOService *provider);

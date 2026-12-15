@@ -2,7 +2,7 @@ diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/drivers/display/AppleCLCD.c
 +++ b/drivers/display/AppleCLCD.c
-@@ -42,6 +42,12 @@
+@@ -42,5 +42,11 @@
  #define SWEET_FB_SWAP_PRESENT     1
  #define SWEET_FB_SWAP_VSYNC_WAIT  1
 +#elif defined(SWEET_G6)
@@ -14,7 +14,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_FB_SWAP_PRESENT     0
  #define SWEET_FB_SWAP_VSYNC_WAIT  0
-@@ -1845,6 +1851,22 @@ static void
+@@ -1845,5 +1851,12 @@ static void
  clcd_blit_rect(IOFramebuffer *fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
  {
  	...
@@ -26,8 +26,8 @@ index 1a2b3c4..5d6e7f8 100644
 +	}
 +#endif
  }
-
-@@ -1920,6 +1942,22 @@ static void
+ 
+@@ -1920,4 +1942,34 @@ static void
  clcd_blit_full(IOFramebuffer *fb)
  {
  	...
@@ -66,7 +66,7 @@ diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/drivers/display/AppleCLCD.h
 +++ b/drivers/display/AppleCLCD.h
-@@ -45,6 +45,10 @@
+@@ -45,5 +45,10 @@
  extern volatile uint32_t *gCLCDBase;
  extern uint32_t gCanvasWidth, gCanvasHeight;
  extern int32_t gCanvasX, gCanvasY;
@@ -75,5 +75,5 @@ index 5d6e7f8..1a2b3c4 100644
 +extern volatile uint32_t *gFbSwapKickoff;
 +extern IOReturn clcd_fb_swap(IOFramebuffer *fb, IOOptionBits options);
 +#endif
-
+ 
  extern const struct display_mode sweet_modes[];

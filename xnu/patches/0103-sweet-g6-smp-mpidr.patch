@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_init.c
 +++ b/pexpert/arm/pe_init.c
-@@ -512,6 +512,18 @@ static uint64_t cpu_mpidr[4] = {
+@@ -512,7 +512,12 @@ static uint64_t cpu_mpidr[4] = {
  	0x80000000,  /* CPU 0: cluster 0, core 0 - Gold */
  	0x80000100,  /* CPU 1: cluster 0, core 1 - Gold */
  	0x80000200,  /* CPU 2: cluster 1, core 0 - Silver */
@@ -16,7 +16,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  	0, 0, 0, 0
  #endif
-@@ -528,6 +540,10 @@ static uint64_t cpu_mpidr[4] = {
+@@ -528,6 +540,11 @@ static uint64_t cpu_mpidr[4] = {
  	* MPIDR format: Aff3:Aff2:Aff1:Aff0
  	* Gold cores: cluster 0 (Aff1=0), Silver cores: cluster 1 (Aff1=1)
  	*/
@@ -28,7 +28,7 @@ index 1a2b3c4..5d6e7f8 100644
  	#define SWEET_MPIDR_GOLD_AFF1  0
  	#define SWEET_MPIDR_SILVER_AFF1 1
  #else
-@@ -645,6 +661,10 @@ pe_cpu_init(void)
+@@ -645,6 +661,9 @@ pe_cpu_init(void)
  #elif defined(SWEET)
  	/* Pixel 1: 2x Gold (2.15 GHz) + 2x Silver (1.6 GHz) */
  	cpu_freq[0] = cpu_freq[1] = 2150000000;
@@ -64,7 +64,7 @@ index 9f8e7d6..a1b2c3d 100644
  		pe_cpu_start(cpu_mpidr[i], (vm_offset_t)cpu_secondary_start);
  #else
  		...
-@@ -312,6 +320,12 @@ static void
+@@ -312,7 +320,13 @@ static void
  cpu_secondary_start(void)
  {
  	...

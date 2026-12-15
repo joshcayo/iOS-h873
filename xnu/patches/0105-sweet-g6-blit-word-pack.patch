@@ -2,11 +2,11 @@ diff --git a/drivers/display/AppleCLCD.c b/drivers/display/AppleCLCD.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/drivers/display/AppleCLCD.c
 +++ b/drivers/display/AppleCLCD.c
-@@ -1845,6 +1845,52 @@ static void
+@@ -1845,8 +1845,51 @@ static void
  clcd_blit_rect(IOFramebuffer *fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
  {
  	...
-
+ 
 +#ifdef SWEET_G6
 +	if (gIsG6) {
 +		/* G6: 1440x2880, 24bpp or 32bpp, word-packed blit */
@@ -53,12 +53,12 @@ index 1a2b3c4..5d6e7f8 100644
  	/* Existing Pixel 1 blit */
  	...
  }
-
-@@ -1920,6 +1966,32 @@ static void
+ 
+@@ -1920,8 +1966,53 @@ static void
  clcd_blit_full(IOFramebuffer *fb)
  {
  	...
-
+ 
 +#ifdef SWEET_G6
 +	if (gIsG6) {
 +		/* G6 full blit: same as rect but full dimensions */
@@ -70,7 +70,7 @@ index 1a2b3c4..5d6e7f8 100644
  	/* Existing sweet full blit */
  	...
  }
-
+ 
 +/* G6-specific: framebuffer format conversion for canvas scaling */
 +#ifdef SWEET_G6
 +static void
@@ -112,10 +112,10 @@ diff --git a/drivers/display/AppleCLCD.h b/drivers/display/AppleCLCD.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/drivers/display/AppleCLCD.h
 +++ b/drivers/display/AppleCLCD.h
-@@ -164,6 +164,12 @@ extern volatile uint32_t *gCLCDBase;
+@@ -164,5 +164,14 @@ extern volatile uint32_t *gCLCDBase;
  extern uint32_t gCanvasWidth, gCanvasHeight;
  extern int32_t gCanvasX, gCanvasY;
-
+ 
 +#ifdef SWEET_G6
 +extern bool gIsG6;
 +extern volatile uint32_t *gCLCDKickoffReg;
@@ -125,5 +125,5 @@ index 5d6e7f8..1a2b3c4 100644
 +extern volatile void *gBackingStoreBase;
 +extern uint32_t gBackingStoreStride;
 +#endif
-
+ 
  extern const struct display_mode sweet_modes[];

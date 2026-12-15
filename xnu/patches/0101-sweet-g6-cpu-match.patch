@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_cpu.c b/pexpert/arm/pe_cpu.c
 index a1b2c3d..e4f5g6h 100644
 --- a/pexpert/arm/pe_cpu.c
 +++ b/pexpert/arm/pe_cpu.c
-@@ -42,7 +42,7 @@
+@@ -42,6 +42,8 @@
  	{"qcom,kryo-gold", 0x4e0f, 0x800},
  	{"qcom,kryo-silver", 0x4e0f, 0x801},
  	{"qcom,kryo-280-gold", 0x4e0f, 0x802},
@@ -12,7 +12,7 @@ index a1b2c3d..e4f5g6h 100644
 +	{"qcom,kryo-385-silver", 0x4e0f, 0x805},
  	{"apple,cyclone", 0x0000, 0x000},
  	{"apple,typhoon", 0x0000, 0x000},
-@@ -89,6 +89,10 @@ static struct cpu_desc arm64_cpu_table[] = {
+@@ -89,5 +89,6 @@ static struct cpu_desc arm64_cpu_table[] = {
  	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_280_GOLD, "Kryo 280 Gold"},
  	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_280_SILVER, "Kryo 280 Silver"},
  	{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_KRYO_385_GOLD, "Kryo 385 Gold"},
@@ -44,7 +44,7 @@ diff --git a/pexpert/arm/pe_cpu.c b/pexpert/arm/pe_cpu.c
 index a1b2c3d..e4f5g6h 100644
 --- a/pexpert/arm/pe_cpu.c
 +++ b/pexpert/arm/pe_cpu.c
-@@ -156,6 +156,10 @@ cpu_get_subtype(void)
+@@ -156,6 +156,15 @@ cpu_get_subtype(void)
  	case 0x802: return CPU_SUBTYPE_ARM64_KRYO_280_GOLD;
  	case 0x803: return CPU_SUBTYPE_ARM64_KRYO_280_SILVER;
  	case 0x804: return CPU_SUBTYPE_ARM64_KRYO_385_GOLD;
@@ -64,7 +64,7 @@ diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_init.c
 +++ b/pexpert/arm/pe_init.c
-@@ -421,6 +421,10 @@ pe_cpu_init(void)
+@@ -421,6 +421,8 @@ pe_cpu_init(void)
  	case CPU_SUBTYPE_ARM64_KRYO_280_GOLD:
  	case CPU_SUBTYPE_ARM64_KRYO_280_SILVER:
  	case CPU_SUBTYPE_ARM64_KRYO_385_GOLD:

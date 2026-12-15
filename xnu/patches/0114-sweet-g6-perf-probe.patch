@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_perf.c b/pexpert/arm/pe_perf.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_perf.c
 +++ b/pexpert/arm/pe_perf.c
-@@ -42,6 +42,12 @@
+@@ -42,5 +42,11 @@
  #define SWEET_PERF_PROBE_ENABLED  1
  #define SWEET_PERF_PROBE_INTERVAL 1000000000  /* 1 second */
 +#elif defined(SWEET_G6)
@@ -14,7 +14,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_PERF_PROBE_ENABLED  0
  #define SWEET_PERF_PROBE_INTERVAL 0
-@@ -512,6 +518,22 @@ static void
+@@ -512,7 +518,22 @@ static void
  perf_probe_callback(void)
  {
  	...
@@ -41,10 +41,10 @@ diff --git a/pexpert/arm/pe_perf.h b/pexpert/arm/pe_perf.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_perf.h
 +++ b/pexpert/arm/pe_perf.h
-@@ -45,6 +45,10 @@
+@@ -45,6 +45,11 @@
  extern uint64_t gGoldFreq, gSilverFreq;
  extern volatile uint32_t *gGCCBase;
-
+ 
 +#ifdef SWEET_G6
 +extern uint64_t gPerfProbeLastTime;
 +extern uint32_t gPerfProbeCount;

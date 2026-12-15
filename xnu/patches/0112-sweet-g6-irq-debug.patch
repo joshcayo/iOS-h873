@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_irq.c b/pexpert/arm/pe_irq.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_irq.c
 +++ b/pexpert/arm/pe_irq.c
-@@ -42,6 +42,12 @@
+@@ -42,5 +42,11 @@
  #define SWEET_IRQ_DEBUG_MAX       256
  #define SWEET_IRQ_DEBUG_ENABLED   1
 +#elif defined(SWEET_G6)
@@ -14,7 +14,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_IRQ_DEBUG_MAX       0
  #define SWEET_IRQ_DEBUG_ENABLED   0
-@@ -156,6 +162,22 @@ void
+@@ -156,8 +162,18 @@ void
  irq_debug_record(int irq, const char *handler, uint64_t timestamp)
  {
  	...
@@ -32,8 +32,8 @@ index 1a2b3c4..5d6e7f8 100644
  	...
  #endif
  }
-
-@@ -234,6 +256,18 @@ void
+ 
+@@ -234,7 +256,18 @@ void
  irq_debug_dump(void)
  {
  	...
@@ -56,10 +56,10 @@ diff --git a/pexpert/arm/pe_irq.h b/pexpert/arm/pe_irq.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_irq.h
 +++ b/pexpert/arm/pe_irq.h
-@@ -45,6 +45,14 @@
+@@ -45,7 +45,18 @@
  #define SWEET_IRQ_DEBUG_MAX       256
  #define SWEET_IRQ_DEBUG_ENABLED   1
-
+ 
 +#ifdef SWEET_G6
 +struct irq_debug_entry {
 +	int irq;
@@ -73,5 +73,5 @@ index 5d6e7f8..1a2b3c4 100644
 +
  extern void irq_debug_record(int irq, const char *handler, uint64_t timestamp);
  extern void irq_debug_dump(void);
-
+ 
  #endif /* _PE_IRQ_H_ */

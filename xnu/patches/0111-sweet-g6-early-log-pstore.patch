@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_earlylog.c b/pexpert/arm/pe_earlylog.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_earlylog.c
 +++ b/pexpert/arm/pe_earlylog.c
-@@ -42,6 +42,12 @@
+@@ -42,5 +42,11 @@
  #define SWEET_EARLYLOG_PSTORE_ZONE  PSTORE_ZONE_DMESG
  #define SWEET_EARLYLOG_MAX          1024
 +#elif defined(SWEET_G6)
@@ -14,7 +14,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_EARLYLOG_PSTORE_ZONE  0
  #define SWEET_EARLYLOG_MAX          0
-@@ -156,6 +162,22 @@ void
+@@ -156,8 +162,25 @@ void
  sweet_early_log(const char *fmt, ...)
  {
  	...
@@ -39,8 +39,8 @@ index 1a2b3c4..5d6e7f8 100644
  	...
  #endif
  }
-
-@@ -234,6 +256,18 @@ void
+ 
+@@ -234,7 +256,14 @@ void
  sweet_early_flush(void)
  {
  	...
@@ -59,7 +59,7 @@ diff --git a/pexpert/arm/pe_earlylog.h b/pexpert/arm/pe_earlylog.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_earlylog.h
 +++ b/pexpert/arm/pe_earlylog.h
-@@ -45,6 +45,10 @@
+@@ -45,5 +45,10 @@
  extern void sweet_early_log(const char *fmt, ...);
  extern void sweet_early_flush(void);
  extern void sweet_early_mark(uint32_t mark, const char *msg);
@@ -68,5 +68,5 @@ index 5d6e7f8..1a2b3c4 100644
 +extern char sweet_earlylog_buf[SWEET_EARLYLOG_MAX];
 +extern uint32_t sweet_earlylog_len;
 +#endif
-
+ 
  #endif /* _PE_EARLYLOG_H_ */

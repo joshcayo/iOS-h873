@@ -2,7 +2,7 @@ diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
 index 1a2b3c4..5d6e7f8 100644
 --- a/pexpert/arm/pe_init.c
 +++ b/pexpert/arm/pe_init.c
-@@ -42,6 +42,18 @@
+@@ -42,6 +42,22 @@
  #define SWEET_ADT_COMPAT        "google,pixel"
  #define SWEET_ADT_MODEL         "Pixel"
  #define SWEET_ADT_BOARD_ID      0xD20AP
@@ -25,7 +25,7 @@ index 1a2b3c4..5d6e7f8 100644
  #else
  #define SWEET_ADT_COMPAT        ""
  #define SWEET_ADT_MODEL         ""
-@@ -156,6 +168,22 @@ static bool
+@@ -156,12 +168,23 @@ static bool
  platform_match(const char *compat)
  {
  	...
@@ -48,8 +48,8 @@ index 1a2b3c4..5d6e7f8 100644
  	return false;
  #endif
  }
-
-@@ -234,6 +262,18 @@ static void
+ 
+@@ -234,7 +262,25 @@ static void
  platform_init(void)
  {
  	...
@@ -79,7 +79,7 @@ diff --git a/pexpert/arm/pe_init.h b/pexpert/arm/pe_init.h
 index 5d6e7f8..1a2b3c4 100644
 --- a/pexpert/arm/pe_init.h
 +++ b/pexpert/arm/pe_init.h
-@@ -45,6 +45,14 @@
+@@ -45,5 +45,16 @@
  extern bool gHasUFS;
  extern bool gHasDSC;
 +extern bool gHasCmdModePanel;
@@ -93,6 +93,6 @@ index 5d6e7f8..1a2b3c4 100644
 +#define SWEET_ADT_BOARD_ID 0xD20AP
 +#define SWEET_ADT_CHIP_ID  0x8996
 +#endif
-
+ 
  extern bool platform_match(const char *compat);
  extern void platform_init(void);

@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/joshcayo/iOS-h873.git"
 DEFAULT_XNU_DIR="./xnu"
-DEFAULT_PATCH_GLOB="../patches/01[0-1][0-8]-sweet-g6-*.patch"
+DEFAULT_PATCH_GLOB="patches/01*-sweet-g6-*.patch"
 DEFAULT_SHIM_DIR="./shim"
 
 pause_step() {
