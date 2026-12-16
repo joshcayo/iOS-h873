@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_REPO: https://github.com
   DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
 
 jobs:
@@ -106,12 +106,13 @@ jobs:
             . patches/G6-config.sh\
           fi' build.sh
 
-          # 4. Fix MACOS_VERSION default
-          sed -i '' 's/MACOS_VERSION=${1:-13.5}/MACOS_VERSION=${MACOS_VERSION:-13.5}/' build.sh
+          # 4. Force MACOS_VERSION to respect env var regardless of default version in build.sh
+          sed -i '' -E 's/^([[:space:]]*: \$\{MACOS_VERSION:=|MACOS_VERSION=).*/MACOS_VERSION=${MACOS_VERSION:-13.5}/' build.sh
 
           # Verify changes
           grep -c 'VALID_ARCHS="x86_64 arm64 arm64e"' build.sh
           grep -c "IIG=" build.sh
+          grep 'MACOS_VERSION=' build.sh
 
       - name: Install dependencies
         run: |
