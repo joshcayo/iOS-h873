@@ -115,7 +115,7 @@ jobs:
           sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64 arm64e" VALID_ARCHS="x86_64 arm64 arm64e"/' build.sh
 
           # 2. Ensure XNU make uses our Xcode 15 iig from repo
-          sed -i '' "s|make |make IIG=\"$IIG\" |g" build.sh
+          sed -i '' "s|^\([[:space:]]*\)make\([[:space:]]\)|\1make IIG=\"$IIG\"\2|g" build.sh
 
           # 3. Source G6 config before build
           sed -i '' '/^main()$/a\
