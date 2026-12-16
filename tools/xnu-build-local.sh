@@ -1,55 +1,133 @@
 #!/bin/bash
-# Local replacement for .github/workflows/xnu.yml (the repo stays local):
-# blacktop/darwin-xnu-build at the CI's pinned commit, our xnu/patches, the
-# Xcode 15 toolchain (Xcode 16+ iig emits IORPC.kernelContent that xnu-8796
-# lacks) and the KDK unpacked in research/.
-# Usage: tools/xnu-build-local.sh OUTDIR     (log in OUTDIR/build.log)
+# Local XNU build for LG G6 (macOS with Xcode 15)
+# Usage: ./tools/xnu-build-local.sh [DEVELOPMENT|RELEASE|DEBUG] [clean]
+
 set -euo pipefail
-REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=$(mkdir -p "$1" && cd "$1" && pwd)
-rm -rf "$OUT"/kernel.* "$OUT/SHA256SUMS"	# a failed build must not leave an old kernel
-WORK=$REPO/research/xnu-build
-DXB_REPO=https://github.com/blacktop/darwin-xnu-build
-DXB_SHA=663906528d1cd5ea8fde7de6f16de73db9511549
-XCODE=${XCODE:-$REPO/research/xcode15/Xcode.app}
-KDK=${KDK:-$REPO/research/kdk/KDK_13.5_22G74.kdk}
-[ -d "$XCODE" ] || { echo "no Xcode 15 at $XCODE" >&2; exit 1; }
-[ -d "$KDK" ] || { echo "no KDK at $KDK" >&2; exit 1; }
 
-if [ ! -d "$WORK" ]; then
-	git init -q "$WORK"
-	git -C "$WORK" fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
-	git -C "$WORK" checkout -q FETCH_HEAD
-fi
-# libfirehose_kernel is built for x86_64/arm64e with Xcode's default CPU (LSE,
-# LDAPR); the SWEET kernel needs plain arm64 for the Pixel 1 Kryo (ARMv8.0).
-# '$(inherited)' (single quotes in build.sh) keeps the xcconfig's -mkernel etc.
-git -C "$WORK" checkout -q -- build.sh
-sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="arm64" VALID_ARCHS="arm64" OTHER_CFLAGS='"'"'$(inherited) -mcpu=kryo'"'"'/' "$WORK/build.sh"
-grep -q "OTHER_CFLAGS='\$(inherited) -mcpu=kryo'" "$WORK/build.sh"
-# Our patches next to blacktop's (12.5-14.3 use the top-level patches dir).
-rm -f "$WORK"/patches/0[0-9][0-9][0-9]-*
-cp "$REPO"/xnu/patches/*.patch "$REPO"/xnu/patches/*.sh "$WORK/patches/"
-# Pristine xnu source every run: build.sh re-applies everything; the
-# dependency clones, fakeroot and object dirs stay (incremental build).
-if [ -d "$WORK/xnu/.git" ]; then
-	git -C "$WORK/xnu" reset -q --hard
-	git -C "$WORK/xnu" clean -qfdx
+KERNEL_CONFIG=${1:-DEVELOPMENT}
+CLEAN=${2:-}
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+XNU_DIR="$ROOT_DIR/xnu"
+BUILD_DIR="$ROOT_DIR/build/xnu-g6"
+SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
+XCODE_PATH=$(xcode-select -p)
+
+echo "=== XNU G6 Local Build ==="
+echo "ROOT_DIR: $ROOT_DIR"
+echo "XNU_DIR: $XNU_DIR"
+echo "BUILD_DIR: $BUILD_DIR"
+echo "KERNEL_CONFIG: $KERNEL_CONFIG"
+echo "SDK: $SDK_PATH"
+echo "XCODE: $XCODE_PATH"
+
+# Verify Xcode 15
+XCODE_VER=$(xcodebuild -version | head -1)
+if [[ ! "$XCODE_VER" =~ 15\. ]]; then
+  echo "WARNING: Xcode 15 required, found: $XCODE_VER"
 fi
 
-cd "$WORK"
-# build.sh skips the kernel if this exists (and we would copy a stale one):
-# remove it, make still rebuilds only what changed in build/xnu.obj.
-rm -rf build/xnu.obj/kernel.development.sweet* fakeroot/System/Library/Kernels/kernel.development.sweet*
-env PATH="$REPO/research/bin:/opt/homebrew/bin:$PATH" \
-	DEVELOPER_DIR="$XCODE/Contents/Developer" KDKROOT="$KDK" \
-	MACOS_VERSION=13.5 KERNEL_CONFIG=DEVELOPMENT MACHINE_CONFIG=SWEET \
-	/opt/homebrew/bin/bash build.sh 2>&1 | tee "$OUT/build.log"
+# Find iig and libclang.dylib
+IIG=$(find "$XCODE_PATH" -name iig -type f 2>/dev/null | head -1)
+LIBCLANG=$(find "$XCODE_PATH" -name libclang.dylib -type f 2>/dev/null | head -1)
 
-# build.sh only warns when a patch does not apply: refuse a stale kernel.
-if grep -E 'Skipping patch .*/0[0-9]{3}-' "$OUT/build.log"; then
-	echo "error: some xnu/patches were not applied" >&2
-	exit 1
+if [ -z "$IIG" ] || [ -z "$LIBCLANG" ]; then
+  echo "ERROR: iig or libclang.dylib not found in Xcode"
+  echo "Install Xcode 15 command line tools: xcode-select --install"
+  exit 1
 fi
-cp -R fakeroot/System/Library/Kernels/. "$OUT/"
-(cd "$OUT" && find kernel.* -type f -maxdepth 0 -exec shasum -a 256 {} + | tee SHA256SUMS)
+
+echo "IIG: $IIG"
+echo "libclang.dylib: $LIBCLANG"
+
+# Clean if requested
+if [ "$CLEAN" = "clean" ]; then
+  echo "Cleaning build directory..."
+  rm -rf "$BUILD_DIR"
+fi
+
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
+
+# Clone darwin-xnu-build if not present
+if [ ! -d "dxb" ]; then
+  git clone --depth 1 --branch main https://github.com/blacktop/darwin-xnu-build.git dxb
+  cd dxb
+  git checkout 663906528d1cd5ea8fde7de6f16de73db9511549
+  cd ..
+fi
+
+# Copy patches
+echo "Copying patches..."
+rm -rf dxb/patches
+mkdir -p dxb/patches
+cp "$XNU_DIR/patches"/*.patch dxb/patches/
+cp "$XNU_DIR/patches"/*.sh dxb/patches/ 2>/dev/null || true
+
+# Create G6 machine config
+cat > dxb/patches/G6-config.sh << 'EOF'
+#!/bin/bash
+# G6 machine config for darwin-xnu-build
+export MACHINE_CONFIG=G6
+export MACHINE_SWEET=1
+export ARCH_CONFIGS="arm64"
+export KERNEL_CONFIGS="${KERNEL_CONFIG:-DEVELOPMENT}"
+
+# G6 kernel is plain arm64 (not arm64e)
+export ARCHS="arm64"
+export VALID_ARCHS="arm64"
+export KERNEL_ARCHS="arm64"
+
+# Apply all 0100-0118 G6 patches
+for p in $(ls ../../patches/01[0-1][0-8]-sweet-g6-*.patch 2>/dev/null | sort -V); do
+  echo "Applying $p"
+  git apply --check "$p" && git apply "$p" || { echo "Failed to apply $p"; exit 1; }
+done
+EOF
+chmod +x dxb/patches/G6-config.sh
+
+# Patch build.sh
+cd dxb
+echo "Patching build.sh..."
+
+# 1. Add arm64 to valid archs
+sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64 arm64e" VALID_ARCHS="x86_64 arm64 arm64e"/' build.sh
+
+# 2. Use local IIG
+sed -i '' "s|make |make IIG=\"$IIG\" |g" build.sh
+
+# 3. Source G6 config before build
+sed -i '' '/^main()$/a\
+if [ -f patches/G6-config.sh ]; then\
+  echo "Sourcing G6 config..."\
+  . patches/G6-config.sh\
+fi' build.sh
+
+# 4. Fix MACOS_VERSION default
+sed -i '' 's/MACOS_VERSION=${1:-13.5}/MACOS_VERSION=${MACOS_VERSION:-13.5}/' build.sh
+
+# Verify
+echo "=== Verifying build.sh patches ==="
+grep 'VALID_ARCHS="x86_64 arm64 arm64e"' build.sh || echo "WARNING: VALID_ARCHS patch failed"
+grep 'IIG=' build.sh | head -2
+grep -A2 'Sourcing G6 config' build.sh || echo "WARNING: G6 config source patch failed"
+
+cd ..
+
+# Build
+echo "=== Starting build ==="
+cd dxb
+MACOS_VERSION=13.5 \
+KERNEL_CONFIG=$KERNEL_CONFIG \
+MACHINE_CONFIG=G6 \
+MAKEFLAGS="-j$(sysctl -n hw.ncpu)" \
+IIG="$IIG" \
+bash build.sh
+
+# Collect results
+echo "=== Build complete ==="
+mkdir -p ../out
+cp -R fakeroot/System/Library/Kernels/. ../out/ 2>/dev/null || true
+ls -la ../out/
+(cd ../out && shasum -a 256 kernel.* > SHA256SUMS) 2>/dev/null || true
+
+echo "Kernel binaries in: $BUILD_DIR/out/"

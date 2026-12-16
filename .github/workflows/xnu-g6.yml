@@ -1,0 +1,190 @@
+name: xnu-g6
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos_version:
+        description: macOS release whose xnu to build (13.5 = xnu-8796, iOS 16 era)
+        default: "13.5"
+      kernel_config:
+        description: RELEASE / DEVELOPMENT / DEBUG
+        default: DEVELOPMENT
+      machine_config:
+        description: xnu MACHINE_CONFIG (use G6 for LG G6)
+        default: G6
+      keep_going:
+        description: make -k (collect all compile errors in one run)
+        default: "true"
+  push:
+    branches: [main]
+    paths:
+      - "xnu/patches/**"
+      - ".github/workflows/xnu-g6.yml"
+
+concurrency:
+  group: xnu-g6-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+
+      - name: Verify Xcode 15 tools from repo (git LFS)
+        run: |
+          echo "=== Checking tools/iig and tools/libclang.dylib from git LFS ==="
+          ls -la tools/iig tools/libclang.dylib
+          file tools/iig
+          file tools/libclang.dylib
+          ./tools/iig --version || true
+          echo "IIG=$(pwd)/tools/iig" >> "$GITHUB_ENV"
+          echo "LIBCLANG=$(pwd)/tools/libclang.dylib" >> "$GITHUB_ENV"
+
+      - name: Setup Xcode (macOS-15 has Xcode 16, we use our own iig)
+        run: |
+          # macOS-15 comes with Xcode 16, but we need Xcode 15 compatible toolchain
+          # Use the runner's Xcode for SDK/headers, but our iig for compilation
+          XC=$(ls -d /Applications/Xcode*.app | sort -V | head -1)
+          echo "Runner Xcode: $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          echo "SDK: $SDK"
+          echo "SDKROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Fix tool permissions and rpaths
+        run: |
+          chmod +x "$IIG" "$LIBCLANG"
+          # Ensure libclang.dylib can find itself
+          install_name_tool -add_rpath "@executable_path" "$IIG" 2>/dev/null || true
+          install_name_tool -add_rpath "@executable_path" "$LIBCLANG" 2>/dev/null || true
+          # Ad-hoc codesign for Gatekeeper
+          codesign -f -s - "$IIG" "$LIBCLANG" 2>/dev/null || true
+          # Verify
+          otool -L "$IIG"
+          otool -L "$LIBCLANG"
+
+      - name: Fetch darwin-xnu-build
+        run: |
+          git init -q dxb
+          git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C dxb checkout -q FETCH_HEAD
+
+      - name: Prepare G6 patches and config
+        run: |
+          mkdir -p dxb/patches
+          cp xnu/patches/*.patch dxb/patches/
+          cp xnu/patches/*.sh dxb/patches/ 2>/dev/null || true
+
+          # Create G6 machine config for darwin-xnu-build
+          cat > dxb/patches/G6-config.sh << 'EOF'
+#!/bin/bash
+# G6 machine config for darwin-xnu-build
+export MACHINE_CONFIG=G6
+export MACHINE_SWEET=1
+export ARCH_CONFIGS="arm64"
+export KERNEL_CONFIGS="${KERNEL_CONFIG:-DEVELOPMENT}"
+
+# G6 kernel is plain arm64 (not arm64e)
+export ARCHS="arm64"
+export VALID_ARCHS="arm64"
+export KERNEL_ARCHS="arm64"
+
+# Apply all 0100-0118 G6 patches
+for p in $(ls ../../patches/01[0-1][0-8]-sweet-g6-*.patch 2>/dev/null | sort -V); do
+  echo "Applying $p"
+  git apply --check "$p" && git apply "$p" || { echo "Failed to apply $p"; exit 1; }
+done
+EOF
+          chmod +x dxb/patches/G6-config.sh
+
+      - name: Patch build.sh for G6
+        run: |
+          cd dxb
+          # 1. Add arm64 to valid archs (kernel is plain arm64, not arm64e)
+          sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64 arm64e" VALID_ARCHS="x86_64 arm64 arm64e"/' build.sh
+
+          # 2. Ensure XNU make uses our Xcode 15 iig from repo
+          sed -i '' "s|make |make IIG=\"$IIG\" |g" build.sh
+
+          # 3. Source G6 config before build
+          sed -i '' '/^main()$/a\
+          if [ -f patches/G6-config.sh ]; then\
+            echo "Sourcing G6 config..."\
+            . patches/G6-config.sh\
+          fi' build.sh
+
+          # 4. Fix MACOS_VERSION default
+          sed -i '' 's/MACOS_VERSION=${1:-13.5}/MACOS_VERSION=${MACOS_VERSION:-13.5}/' build.sh
+
+          # Verify changes
+          grep -c 'VALID_ARCHS="x86_64 arm64 arm64e"' build.sh
+          grep -c "IIG=" build.sh
+
+      - name: Install dependencies
+        run: |
+          brew install jq bash cmake ninja coreutils gnu-sed
+          # Disable xcodes (not needed)
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
+          sudo chmod +x /usr/local/bin/xcodes
+
+      - name: Build XNU for G6
+        working-directory: dxb
+        env:
+          MACOS_VERSION: ${{ github.event.inputs.macos_version || '13.5' }}
+          KERNEL_CONFIG: ${{ github.event.inputs.kernel_config || 'DEVELOPMENT' }}
+          MACHINE_CONFIG: G6
+          MAKEFLAGS: ${{ github.event.inputs.keep_going == 'false' && '' || '-k' }}
+          IIG: ${{ env.IIG }}
+        run: |
+          echo "=== Building XNU for LG G6 (MACHINE_CONFIG=G6) ==="
+          echo "MACOS_VERSION=$MACOS_VERSION"
+          echo "KERNEL_CONFIG=$KERNEL_CONFIG"
+          echo "MACHINE_CONFIG=$MACHINE_CONFIG"
+          echo "IIG=$IIG"
+          bash build.sh
+
+      - name: Package build tree for local compiles
+        if: always()
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          mkdir -p sdk-kernel-platform
+          cp -R "$SDK/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/platform" sdk-kernel-platform/ 2>/dev/null || true
+          tar czf buildtree.tgz \
+            --exclude='*.o' --exclude='*.cpo' --exclude='*.a' --exclude='*.dSYM' --exclude='*.unstripped' \
+            --exclude='kernel.development.*' --exclude='.git' \
+            -C dxb build/xnu.obj fakeroot/usr/local/include xnu \
+            -C .. sdk-kernel-platform 2>/dev/null || true
+          ls -la buildtree.tgz
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xnu-g6-buildtree
+          path: buildtree.tgz
+          retention-days: 7
+
+      - name: Collect kernel binaries
+        if: always()
+        run: |
+          mkdir -p out
+          cp -R dxb/fakeroot/System/Library/Kernels/. out/ 2>/dev/null || true
+          ls -la out/
+          (cd out && shasum -a 256 kernel.* > SHA256SUMS) 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xnu-g6-kernel
+          path: out/
+          if-no-files-found: warn
